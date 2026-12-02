@@ -1,10 +1,10 @@
 /**
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
- * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
+ * Procedural Imperial Terrace Gardens Renderer, Dynamic Column-Count Jade-Tablet Abacus,
  * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
- * Ledger Lock Countdown with Psychological Horror Escalation,
- * Cracking Stone Counterweights, and Precise 2D AABB + Circle-to-Box Collision Physics
+ * Ledger Lock Countdown, Cracking Stone Counterweights, 2D Collision Physics,
+ * and Level 1 Introductory Outer Terrace Layout with Diegetic Hints
  */
 
 (function () {
@@ -53,9 +53,6 @@
    * 2D Spatial Collision Primitives (AABB & Circle-to-Box)
    */
   const Collision2D = Object.freeze({
-    /**
-     * Axis-Aligned Bounding Box overlap & Minimum Translation Vector (MTV) test
-     */
     intersectAABB(a, b) {
       const dx = (a.x + a.w * 0.5) - (b.x + b.w * 0.5);
       const dy = (a.y + a.h * 0.5) - (b.y + b.h * 0.5);
@@ -78,9 +75,6 @@
       };
     },
 
-    /**
-     * Exact Circle-to-AABB intersection test returning closest contact point, normal, and penetration depth
-     */
     intersectCircleAABB(circle, box) {
       const closestX = Math.max(box.x, Math.min(circle.x, box.x + box.w));
       const closestY = Math.max(box.y, Math.min(circle.y, box.y + box.h));
@@ -102,7 +96,6 @@
         nx = distX / dist;
         ny = distY / dist;
       } else {
-        // Circle center lies inside the AABB; resolve along shallowest exit axis
         const leftPen = Math.abs(circle.x - box.x);
         const rightPen = Math.abs(box.x + box.w - circle.x);
         const topPen = Math.abs(circle.y - box.y);
@@ -141,8 +134,6 @@
 
   /**
    * Individual Interactive Bead Entity
-   * Models underdamped harmonic spring physics along a vertical rod,
-   * AABB & Circle collision hulls for chain-sliding physics and counterweight impacts.
    */
   class Bead {
     constructor({ rodIndex, rodX, deck, slotIndex, beadSlotId, value, polarity, restY, activeY, rx, ry }) {
@@ -160,7 +151,6 @@
       this.targetY = restY;
       this.vy = 0;
 
-      // Underdamped Spring Constants
       this.stiffness = 340;
       this.damping = 21;
 
@@ -172,7 +162,6 @@
       this.selected = false;
       this.dragging = false;
 
-      // Stable Jade Bridge & Vulnerability Telemetry
       this.pairedWith = null;
       this.bridgeId = null;
       this.bridgeLockAnim = 0;
@@ -183,9 +172,6 @@
       this.phase = (rodIndex * 0.7 + slotIndex * 1.1) % (Math.PI * 2);
     }
 
-    /**
-     * 2D Axis-Aligned Bounding Box for rod-stacking & counterweight collisions
-     */
     getAABB() {
       return {
         x: this.rodX - this.rx,
@@ -195,9 +181,6 @@
       };
     }
 
-    /**
-     * 2D Circle hull for Circle-to-Box counterweight impact detection
-     */
     getCircleHull() {
       return {
         x: this.rodX,
@@ -567,8 +550,6 @@
 
   /**
    * Cracking Stone Counterweight Hazard Entity
-   * Exposes a 2D AABB collision hull so it physically collides with active Stable Bridges
-   * (Circle-to-Box against bridge medallion/beam) and individual Beads on the rod.
    */
   class StoneCounterweight {
     constructor({ id, rodIndex, rodX, anchorY, defaultImpactY, crackDuration }) {
@@ -613,9 +594,6 @@
       return remainingRatio * this.crackDuration;
     }
 
-    /**
-     * 2D Axis-Aligned Bounding Box for physical collision detection
-     */
     getAABB() {
       return {
         x: this.x - this.width * 0.5,
@@ -1131,11 +1109,12 @@
       }
     }
 
-    renderScrollBar(ctx, abacusY) {
+    renderScrollBar(ctx, abacusY, level = 1) {
       const trackWidth = 640;
       const trackHeight = 22;
       const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
-      const trackY = abacusY - 122;
+      // On Level 1 (no overhead counterweights), position the Ledger Scroll closer above the Abacus
+      const trackY = level === 1 ? abacusY - 58 : abacusY - 122;
 
       const r = this.ratio;
       const dread = this.horrorIntensity;
@@ -1390,12 +1369,8 @@
 
   /**
    * Modular Jade-Tablet Abacus Assembly
-   * Enforces:
-   * 1. Continuous 2D AABB chain-sliding collision resolution between beads on the same rod
-   *    (neither Heaven nor Earth beads can overlap; sliding one pushes neighbors smoothly).
-   * 2. Circle-to-Box & AABB collision detection between falling StoneCounterweights and
-   *    active Stable Jade Bridges or individual Beads, spawning impact sparks, shockwave rings,
-   *    and spring velocity knockback.
+   * Dynamically supports 2 columns (Level 1 introductory tablet) up to 9 columns (deep chambers),
+   * complete with on-canvas diegetic hints in Level 1.
    */
   class JadeAbacus {
     constructor(options = {}) {
@@ -1430,7 +1405,7 @@
       // Column & Selection State
       this.rods = [];
       this.pulsePhase = 0;
-      this.selectedRodIndex = 4;
+      this.selectedRodIndex = 0;
       this.selectedBeadIndex = 1;
       this.hoveredBead = null;
 
@@ -1453,14 +1428,37 @@
       this.syncSelectionFlags();
     }
 
+    /**
+     * Rebuilds the Abacus tablet dimensions and rod layout for a given column count.
+     */
+    configureLayout({ columns, width, height, offsetY }) {
+      this.columns = columns;
+      this.width = width;
+      this.height = height;
+      this.x = (LOGICAL_WIDTH - this.width) / 2;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + offsetY;
+
+      this.innerLeft = this.x + this.frameThickness;
+      this.innerRight = this.x + this.width - this.frameThickness;
+      this.innerTop = this.y + this.frameThickness + this.headerHeight;
+      this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
+      this.beamY = this.innerTop + 96;
+
+      this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
+      this.veinTexture = this.bakeJadeVeins();
+      this.initRods();
+    }
+
     initRods() {
       this.rods = [];
+      const runeStart = Math.max(0, PLACE_RUNES.length - this.columns);
+
       for (let c = 0; c < this.columns; c++) {
         const rodX = this.innerLeft + this.colSpacing * (c + 1);
         const rod = {
           index: c,
           x: rodX,
-          rune: PLACE_RUNES[c % PLACE_RUNES.length],
+          rune: PLACE_RUNES[(runeStart + c) % PLACE_RUNES.length],
           targetSum: 0,
           currentSum: 0,
           isMatched: false,
@@ -1531,7 +1529,7 @@
       tex.width = this.width;
       tex.height = this.height;
       const tctx = tex.getContext('2d');
-      const rand = createSeededRandom(884219);
+      const rand = createSeededRandom(884219 + this.columns * 31);
 
       tctx.clearRect(0, 0, this.width, this.height);
 
@@ -1570,9 +1568,14 @@
       return tex;
     }
 
+    /**
+     * Loads the chamber cipher.
+     * Level 1: Single-screen introductory layout in the quiet outer Imperial Terrace Garden,
+     *          featuring a 2-column Jade Abacus, clear target sums, and zero counterweights.
+     * Levels 2+: Deeper chambers scaling up to 9 columns with Cracking Stone Counterweights.
+     */
     loadChamberCipher(level = 1) {
       this.currentLevel = level;
-      const rand = createSeededRandom(9000 + level * 137);
       this.dragState = null;
       this.snapRipples = [];
       this.shockwaves = [];
@@ -1580,6 +1583,23 @@
       this.bridges = [];
       this.floatingNotices = [];
       this.counterweights = [];
+
+      if (level === 1) {
+        this.loadIntroductoryLevel1();
+        return;
+      }
+
+      // Deeper Chambers (Levels 2–5): Scale columns from 5 up to 9
+      const colCount = Math.min(9, 3 + level * 2);
+      const tabletWidth = Math.min(920, 260 + colCount * 74);
+      this.configureLayout({
+        columns: colCount,
+        width: tabletWidth,
+        height: 455,
+        offsetY: 78
+      });
+
+      const rand = createSeededRandom(9000 + level * 137);
 
       this.rods.forEach((rod, cIdx) => {
         rod.impactFlash = 0;
@@ -1657,26 +1677,66 @@
       this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
 
+      // Spawn Cracking Stone Counterweights in Level 2+
       this.spawnCounterweight(Math.floor(rand() * this.columns));
-      if (level >= 2) {
-        this.spawnCounterweight((this.counterweights[0].rodIndex + 4) % this.columns);
+      if (level >= 3) {
+        this.spawnCounterweight((this.counterweights[0].rodIndex + 2) % this.columns);
       }
       this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+    }
+
+    /**
+     * Level 1 Exact Introductory Setup:
+     * - 2-column Jade Abacus centered in the quiet outer Imperial Terrace Garden.
+     * - Column 0 (Left): Target = +2 (Slide top +2 Yang Earth bead up to the gold bar).
+     * - Column 1 (Right): Target = -2 (Slide top -2 Yin Earth bead up to the gold bar — which also
+     *   demonstrates forming a Stable Jade Bridge between +2 Yang and -2 Yin!).
+     * - Zero active cracking stone counterweights.
+     */
+    loadIntroductoryLevel1() {
+      this.configureLayout({
+        columns: 2,
+        width: 390,
+        height: 455,
+        offsetY: 36
+      });
+
+      // Column 0 (Left): Yang-focused column (+5 Heaven; +2, +1, -1, +2 Earth), Target = +2
+      const leftRod = this.rods[0];
+      leftRod.heavenBead.polarity = Polarity.YANG;
+      leftRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
+      const leftPolarities = [Polarity.YANG, Polarity.YANG, Polarity.YIN, Polarity.YANG];
+      leftRod.earthBeads.forEach((eb, idx) => {
+        eb.polarity = leftPolarities[idx];
+        eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
+      });
+      leftRod.targetSum = 2; // Solved by sliding top Earth bead (+2) up to the reckoning bar
+      this.recalculateRod(leftRod, false);
+
+      // Column 1 (Right): Yin-focused column (-5 Heaven; -2, -1, +1, -2 Earth), Target = -2
+      const rightRod = this.rods[1];
+      rightRod.heavenBead.polarity = Polarity.YIN;
+      rightRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
+      const rightPolarities = [Polarity.YIN, Polarity.YIN, Polarity.YANG, Polarity.YIN];
+      rightRod.earthBeads.forEach((eb, idx) => {
+        eb.polarity = rightPolarities[idx];
+        eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
+      });
+      rightRod.targetSum = -2; // Solved by sliding top Earth bead (-2) up to the reckoning bar
+      this.recalculateRod(rightRod, false);
+
+      this.selectedRodIndex = 0;
+      this.selectedBeadIndex = 1; // Focus directly on the top Earth bead of Column 1
+      this.syncSelectionFlags();
     }
 
     // -------------------------------------------------------------------------
     // 1. 2D AABB Rod Bead Chain-Sliding Collision Solver
     // -------------------------------------------------------------------------
 
-    /**
-     * Resolves 2D AABB overlaps between adjacent beads on every rod as well as
-     * frame & reckoning-bar hard bounds, transferring momentum smoothly so beads
-     * push one another cleanly without ever overlapping.
-     */
     solveRodBeadCollisions(rod) {
-      const minGap = 2.0; // Crisp visual clearance between adjacent bead rims
+      const minGap = 2.0;
 
-      // A. Clamp Heaven Bead between Inner Top Frame and Reckoning Bar Top Edge
       const hb = rod.heavenBead;
       const heavenTopLimit = this.innerTop + hb.ry + 4;
       const heavenBotLimit = this.beamY - this.beamThickness * 0.5 - hb.ry - 2;
@@ -1688,12 +1748,10 @@
         if (hb.vy > 0) hb.vy *= -0.25;
       }
 
-      // B. Iterative 2D AABB Chain-Sliding Solver for Earth Beads (0 = top .. 3 = bottom)
       const earthTopLimit = this.beamY + this.beamThickness * 0.5 + this.beadRy + 3;
       const earthBotLimit = this.innerBottom - this.beadRy - 4;
 
       for (let iter = 0; iter < 4; iter++) {
-        // Clamp extreme Earth beads to Reckoning Beam & Bottom Frame AABBs
         const first = rod.earthBeads[0];
         if (first.y < earthTopLimit) {
           first.y = earthTopLimit;
@@ -1706,14 +1764,12 @@
           if (last.vy > 0) last.vy *= -0.2;
         }
 
-        // Pairwise 2D AABB overlap detection & elastic momentum transfer along the rod
         for (let i = 0; i < rod.earthBeads.length - 1; i++) {
           const upper = rod.earthBeads[i];
           const lower = rod.earthBeads[i + 1];
 
           const boxA = upper.getAABB();
           const boxB = lower.getAABB();
-          // Expand vertical half-height slightly by minGap * 0.5 to enforce clean separation
           boxA.y -= minGap * 0.5;
           boxA.h += minGap;
           boxB.y -= minGap * 0.5;
@@ -1723,7 +1779,6 @@
           if (col.hit) {
             const pen = col.overlapY;
 
-            // Respect dragging or bridge-locked anchors during positional correction
             const upperPinned = upper.dragging || upper.isLockedInBridge;
             const lowerPinned = lower.dragging || lower.isLockedInBridge;
 
@@ -1736,7 +1791,6 @@
               lower.y += pen * 0.5;
             }
 
-            // Transfer velocity impulse on contact for tactile chain-sliding clack
             const relVy = upper.vy - lower.vy;
             if (relVy > 0) {
               const transfer = relVy * 0.65;
@@ -1756,13 +1810,6 @@
     // 2. Circle-to-Box & AABB Collision Detection for Falling Stone Counterweights
     // -------------------------------------------------------------------------
 
-    /**
-     * Evaluates 2D AABB and Circle-to-Box collisions for every falling StoneCounterweight
-     * against:
-     *   a) Active Stable Jade Bridges (Circle-to-Box against bridge medallion & lock beam)
-     *   b) Individual Beads on the target column (Circle-to-Box against each bead's circle hull)
-     *   c) The Abacus Top Stone Frame AABB (fallback if no bridge/bead intercepted it)
-     */
     evaluateCounterweightCollisions(cw) {
       if (cw.state !== 'FALLING') return false;
 
@@ -1770,17 +1817,11 @@
       const rod = this.rods[cw.rodIndex];
       if (!rod) return false;
 
-      // A. Check Circle-to-Box Collision against any Active Stable Bridge spanning this column
       for (let i = 0; i < this.bridges.length; i++) {
         const br = this.bridges[i];
         if (br.leftRodIndex !== cw.rodIndex && br.rightRodIndex !== cw.rodIndex) continue;
 
-        const x1 = this.rods[br.leftRodIndex].x;
-        const x2 = this.rods[br.rightRodIndex].x;
-        const midX = (x1 + x2) * 0.5;
         const midY = (br.leftBead.y + br.rightBead.y) * 0.5;
-
-        // Circle hull covering the bridge lock medallion & energy span
         const bridgeCircle = {
           x: cw.rodX,
           y: midY,
@@ -1794,7 +1835,6 @@
         }
       }
 
-      // B. Check Circle-to-Box Collision against Individual Beads on the Target Rod (top to bottom)
       for (let b = 0; b < rod.beads.length; b++) {
         const bead = rod.beads[b];
         const beadCircle = bead.getCircleHull();
@@ -1811,7 +1851,6 @@
         }
       }
 
-      // C. Fallback AABB Collision against Top Abacus Header Frame
       const headerBox = {
         x: this.x,
         y: this.y,
@@ -1827,10 +1866,6 @@
       return false;
     }
 
-    /**
-     * Bridge Cushion Resolution:
-     * Spawns emerald-jade shockwave rings, deflecting sparks, and bridge recoil without losing stability.
-     */
     onCounterweightHitBridge(cw, bridge, contactX, contactY) {
       const rod = this.rods[cw.rodIndex];
       rod.cushionedFlash = 1.0;
@@ -1839,7 +1874,6 @@
         bridge.formationFlash = 1.0;
         bridge.leftBead.resistFlash = 1.0;
         bridge.rightBead.resistFlash = 1.0;
-        // Subtle elastic recoil impulse on the paired beads
         bridge.leftBead.vy += 95;
         bridge.rightBead.vy += 95;
       }
@@ -1858,16 +1892,10 @@
       }
     }
 
-    /**
-     * Direct Bead Impact Resolution:
-     * Knocks unlocked beads out of place with downward/upward physics knockback impulses,
-     * spawns fiery amber shockwave rings & impact sparks, and deals stability damage.
-     */
     onCounterweightHitBead(cw, rod, struckBead, contactX, contactY) {
       rod.impactFlash = 1.0;
       let knockedCount = 0;
 
-      // Apply direct physics knockback to the struck bead and cascade down the rod
       if (struckBead.deck === 'HEAVEN') {
         if (struckBead.active) {
           struckBead.disruptionShake = 1.0;
@@ -1879,7 +1907,6 @@
         }
       }
 
-      // Dislodge unlocked active Earth beads with strong downward knockback impulse
       for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
         const eb = rod.earthBeads[b];
         if (eb.active && !eb.isLockedInBridge) {
@@ -1913,9 +1940,6 @@
       }
     }
 
-    /**
-     * Top Frame AABB Impact Resolution (when column beads are already at rest at bottom):
-     */
     onCounterweightHitFrame(cw, rod, contactX, contactY) {
       rod.impactFlash = 0.85;
       rod.beads.forEach((b, idx) => {
@@ -1971,6 +1995,9 @@
     }
 
     spawnCounterweight(preferredRodIndex = null) {
+      // Level 1 features no active cracking stone counterweights
+      if (this.currentLevel === 1) return false;
+
       const occupied = new Set(
         this.counterweights.filter((cw) => !cw.isDone).map((cw) => cw.rodIndex)
       );
@@ -2243,7 +2270,6 @@
         ds.bead.y = clampedY;
         ds.bead.vy = 0;
 
-        // Apply 2D AABB chain-sliding collision immediately while dragging
         if (ds.beadIndex > 0) {
           this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1);
           this.solveRodBeadCollisions(this.rods[ds.rodIndex]);
@@ -2349,7 +2375,6 @@
     update(dt, isLockedOut = false) {
       this.pulsePhase += dt * 2.6;
 
-      // 1. Update Bead Spring Physics & Enforce 2D AABB Chain-Sliding Collisions per Rod
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
@@ -2357,7 +2382,6 @@
           rod.beads[i].update(dt);
         }
 
-        // Prevent any bead overlap & enforce clean chain-sliding collisions along the rod
         this.solveRodBeadCollisions(rod);
 
         if (rod.sumPulse > 0) {
@@ -2374,7 +2398,6 @@
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
 
-      // 2. Update Active Bridges
       for (let i = 0; i < this.bridges.length; i++) {
         const br = this.bridges[i];
         br.pulse += dt * 4.2;
@@ -2383,7 +2406,6 @@
         }
       }
 
-      // 3. Update Tactile Snap Ripples
       for (let i = this.snapRipples.length - 1; i >= 0; i--) {
         this.snapRipples[i].progress += dt * 3.8;
         if (this.snapRipples[i].progress >= 1) {
@@ -2391,7 +2413,6 @@
         }
       }
 
-      // 4. Update Impact Shockwave Rings
       for (let i = this.shockwaves.length - 1; i >= 0; i--) {
         this.shockwaves[i].progress += dt * 2.6;
         if (this.shockwaves[i].progress >= 1) {
@@ -2399,7 +2420,6 @@
         }
       }
 
-      // 5. Update Impact Sparks
       for (let i = this.impactSparks.length - 1; i >= 0; i--) {
         const sp = this.impactSparks[i];
         sp.prevX = sp.x;
@@ -2414,7 +2434,6 @@
         }
       }
 
-      // 6. Update Floating Notices
       for (let i = this.floatingNotices.length - 1; i >= 0; i--) {
         const n = this.floatingNotices[i];
         n.y -= 26 * dt;
@@ -2424,8 +2443,8 @@
         }
       }
 
-      // 7. Spawn & Update Cracking Stone Counterweights + Circle-to-Box/AABB Impact Detection
-      if (!isLockedOut) {
+      // Level 1 has zero cracking stone counterweights; Levels 2+ spawn them dynamically
+      if (!isLockedOut && this.currentLevel > 1) {
         const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
         const activeCws = this.counterweights.filter(
           (cw) => cw.state === 'CRACKING' || cw.state === 'WARNING' || cw.state === 'FALLING'
@@ -2480,7 +2499,7 @@
 
       this.renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha);
 
-      // 3. Per-Column Resonance Aura, Counterweight Impact Flash & Vertical Rods
+      // 3. Per-Column Resonance Aura & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
 
       // 4. Discrete Slot Magnetic Snap Guides during Drag
@@ -2507,14 +2526,108 @@
       // 11. Interactive Yin/Yang Bead Entities
       this.renderAllBeads(ctx, horrorLevel);
 
-      // 12. Overhead Cracking Stone Counterweights & Telegraph Indicators
+      // 12. Level 1 Non-Intrusive On-Canvas Diegetic Hints
+      if (this.currentLevel === 1) {
+        this.renderLevel1DiegeticHints(ctx);
+      }
+
+      // 13. Overhead Cracking Stone Counterweights (Levels 2+)
       this.renderCounterweights(ctx);
 
-      // 13. Collision Shockwave Rings & Impact Sparks
+      // 14. Collision Shockwave Rings & Impact Sparks
       this.renderShockwavesAndSparks(ctx);
 
-      // 14. Floating Notices
+      // 15. Floating Notices
       this.renderFloatingNotices(ctx);
+
+      ctx.restore();
+    }
+
+    /**
+     * Renders non-intrusive, etched jade diegetic hints on Level 1:
+     * - Glowing upward arrows beside unmatched Earth beads showing how to slide them to the bar
+     * - Callout sigils pointing to the Target Sum header and Current Column Sum footer
+     * - Subtle Opposite-Polarity Bridge hint once one column is aligned
+     */
+    renderLevel1DiegeticHints(ctx) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.pulsePhase * 1.4);
+      const bob = Math.sin(this.pulsePhase * 2.0) * 4;
+
+      ctx.save();
+
+      // 1. Etched Diegetic Callout on Left Margin: Target Sum & Reckoning Beam
+      const leftMarginX = this.x - 18;
+      const headerMidY = this.y + this.frameThickness + this.headerHeight * 0.45;
+      const footerMidY = this.innerBottom + this.footerHeight * 0.55;
+
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+
+      // Target Sum Hint Arrow
+      ctx.font = '700 11px monospace';
+      ctx.fillStyle = `rgba(227, 199, 114, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
+      ctx.fillText('TARGET SUM ▸', leftMarginX, headerMidY);
+
+      // Current Sum Hint Arrow
+      ctx.fillStyle = `rgba(46, 229, 157, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
+      ctx.fillText('COLUMN SUM ▸', leftMarginX, footerMidY);
+
+      // 2. Right Margin Diegetic Hint: Polarity & Bridge Rule
+      const rightMarginX = this.x + this.width + 18;
+      ctx.textAlign = 'left';
+      ctx.font = '600 11px monospace';
+      ctx.fillStyle = `rgba(158, 255, 214, ${(0.65 + 0.25 * pulse).toFixed(3)})`;
+      ctx.fillText('◂ SLIDE BEADS TO GOLD BAR', rightMarginX, this.beamY - 10);
+      ctx.fillStyle = 'rgba(138, 166, 155, 0.85)';
+      ctx.fillText('  DRAG / CLICK  OR  [WASD + SPACE]', rightMarginX, this.beamY + 10);
+
+      // 3. Glowing Animated Slide-Up Arrows next to the target Earth beads on unmatched rods
+      this.rods.forEach((rod, cIdx) => {
+        if (rod.isMatched) return;
+
+        const targetBead = rod.earthBeads[0]; // Topmost Earth bead (+2 on left, -2 on right)
+        const arrowX = cIdx === 0 ? rod.x - this.beadRx - 16 : rod.x + this.beadRx + 16;
+        const startY = targetBead.y - 4 + bob;
+        const endY = this.beamY + this.beamThickness * 0.5 + 16 + bob;
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(46, 229, 157, ${(0.55 + 0.4 * pulse).toFixed(3)})`;
+        ctx.fillStyle = `rgba(158, 255, 214, ${(0.7 + 0.3 * pulse).toFixed(3)})`;
+        ctx.shadowColor = 'rgba(46, 229, 157, 0.85)';
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+
+        // Dotted Trajectory Line toward Reckoning Bar
+        ctx.beginPath();
+        ctx.moveTo(arrowX, startY);
+        ctx.lineTo(arrowX, endY);
+        ctx.stroke();
+
+        // Crisp Upward Chevron Arrowhead
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(arrowX, endY - 7);
+        ctx.lineTo(arrowX - 5, endY + 2);
+        ctx.lineTo(arrowX + 5, endY + 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // 4. Contextual Bottom Diegetic Prompt beneath the Abacus
+      const matchedCount = this.rods.filter((r) => r.isMatched).length;
+      ctx.textAlign = 'center';
+      ctx.font = '600 12px monospace';
+      ctx.fillStyle = `rgba(158, 255, 214, ${(0.7 + 0.3 * pulse).toFixed(3)})`;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      ctx.shadowBlur = 6;
+
+      const promptText =
+        matchedCount === 0
+          ? 'SLIDE THE +2 AND -2 BEADS UP TO THE CENTER BEAM TO MATCH BOTH TARGET SUMS'
+          : 'ONE NODE ALIGNED — SLIDE THE REMAINING BEAD TO FORM A STABLE JADE BRIDGE';
+      ctx.fillText(promptText, LOGICAL_WIDTH / 2, this.y + this.height + 26);
 
       ctx.restore();
     }
@@ -2525,7 +2638,6 @@
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
-      // Expanding Shockwave Rings
       for (let i = 0; i < this.shockwaves.length; i++) {
         const sw = this.shockwaves[i];
         const ease = 1 - Math.pow(1 - sw.progress, 3);
@@ -2539,7 +2651,6 @@
         ctx.arc(sw.x, sw.y, radius, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Inner secondary harmonic ring
         ctx.globalAlpha = alpha * 0.45;
         ctx.lineWidth = 1.5 * (1 - sw.progress);
         ctx.beginPath();
@@ -2547,7 +2658,6 @@
         ctx.stroke();
       }
 
-      // High-velocity Impact Sparks
       for (let i = 0; i < this.impactSparks.length; i++) {
         const sp = this.impactSparks[i];
         ctx.globalAlpha = Math.max(0, sp.life);
@@ -2712,9 +2822,11 @@
           : 'rgba(46, 229, 157, 0.05)';
       ctx.lineWidth = 1.5;
       [75, 130, 185].forEach((r) => {
-        ctx.beginPath();
-        ctx.arc(centerX, centerY, r, 0, Math.PI * 2);
-        ctx.stroke();
+        if (r * 2 < this.width - 40) {
+          ctx.beginPath();
+          ctx.arc(centerX, centerY, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       });
 
       ctx.font = '600 22px serif';
@@ -2970,11 +3082,12 @@
           : `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(
-        `❖  PAIR ADJACENT 陰+陽 TO CUSHION FALLING COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`,
-        this.x + this.width / 2,
-        bottomMidY
-      );
+
+      const footerCaption =
+        this.currentLevel === 1
+          ? '❖  OUTER TERRACE  •  G0744  ❖'
+          : `❖  PAIR ADJACENT 陰+陽 TO CUSHION COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`;
+      ctx.fillText(footerCaption, this.x + this.width / 2, bottomMidY);
 
       ctx.restore();
     }
@@ -3284,8 +3397,8 @@
         this.setState(GameState.GAME_OVER);
       };
 
-      // Core Jade-Tablet Abacus Instance
-      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 455 });
+      // Core Jade-Tablet Abacus Instance (starts with Level 1 2-column configuration)
+      this.abacus = new JadeAbacus({ columns: 2, width: 390, height: 455 });
 
       // Wire Strategic Bridge & Cracking Stone Counterweight Callbacks
       this.abacus.onBridgeFormed = (newCount) => {
@@ -3696,6 +3809,8 @@
     }
 
     getChamberDuration(level) {
+      // Level 1 provides a generous 75s introductory Ledger Seal timer
+      if (level === 1) return 75.0;
       return Math.max(48, 72 - level * 4);
     }
 
@@ -3807,7 +3922,7 @@
           if (changed) {
             this.checkChamberCompletion();
           }
-        } else if (key === 'c' || key === 'C') {
+        } else if ((key === 'c' || key === 'C') && this.session.level > 1) {
           e.preventDefault();
           this.abacus.spawnCounterweight(this.abacus.selectedRodIndex);
         } else if (key === '1') {
@@ -3956,14 +4071,14 @@
       // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Active Gameplay Jade-Tablet Abacus, Counterweights & Ledger Lock Scroll Bar
+      // 4. Active Gameplay Jade-Tablet Abacus & Ledger Lock Scroll Bar
       if (this.currentState === GameState.PLAYING) {
         this.abacus.render(
           ctx,
           this.ledger.horrorIntensity,
           this.ledger.runeFlickerAlpha
         );
-        this.ledger.renderScrollBar(ctx, this.abacus.y);
+        this.ledger.renderScrollBar(ctx, this.abacus.y, this.session.level);
       }
 
       // 5. Foreground Firefly & Ash Particles + Base Vignette
@@ -4054,8 +4169,8 @@
 
       const jadePulse = 0.85 + Math.sin(this.ambientPulse * 1.1) * 0.15;
       const centerX = LOGICAL_WIDTH / 2;
-      const centerY = LOGICAL_HEIGHT / 2 + 78;
-      const jadeRadius = 480 * jadePulse;
+      const centerY = this.abacus.y + this.abacus.height * 0.5;
+      const jadeRadius = (this.session.level === 1 ? 340 : 480) * jadePulse;
 
       const jadeAura = ctx.createRadialGradient(
         centerX,
