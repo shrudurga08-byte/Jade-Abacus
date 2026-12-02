@@ -1,10 +1,10 @@
 /**
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
- * Procedural Imperial Terrace Gardens Renderer, Dynamic Column-Count Jade-Tablet Abacus,
+ * Procedural Imperial Terrace Gardens Renderer (Outer Terrace + Inner Sanctum),
+ * Dynamic Column-Count Jade-Tablet Abacus (2-col Level 1, 4-col Level 2, up to 9-col),
  * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
- * Ledger Lock Countdown, Cracking Stone Counterweights, 2D Collision Physics,
- * and Level 1 Introductory Outer Terrace Layout with Diegetic Hints
+ * Ledger Lock Countdown, Cracking Stone Counterweights, and 2D Collision Physics
  */
 
 (function () {
@@ -1113,7 +1113,6 @@
       const trackWidth = 640;
       const trackHeight = 22;
       const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
-      // On Level 1 (no overhead counterweights), position the Ledger Scroll closer above the Abacus
       const trackY = level === 1 ? abacusY - 58 : abacusY - 122;
 
       const r = this.ratio;
@@ -1369,18 +1368,20 @@
 
   /**
    * Modular Jade-Tablet Abacus Assembly
-   * Dynamically supports 2 columns (Level 1 introductory tablet) up to 9 columns (deep chambers),
-   * complete with on-canvas diegetic hints in Level 1.
+   * - Level 1: 2-column introductory Jade Abacus in the outer terrace garden (no counterweights).
+   * - Level 2: 4-column advanced Jade Abacus in the inner sanctum, requiring players to
+   *   pair opposite polarity blocks into Stable Bridges to shield columns from continuous
+   *   Cracking Stone Counterweights while balancing multi-bead column sums.
+   * - Levels 3–5: Scaling 6–9 column deeper chambers.
    */
   class JadeAbacus {
     constructor(options = {}) {
-      this.columns = options.columns || 9;
-      this.width = options.width || 920;
+      this.columns = options.columns || 2;
+      this.width = options.width || 390;
       this.height = options.height || 455;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 78;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 36;
 
-      // Internal Structural Geometry
       this.frameThickness = 22;
       this.headerHeight = 48;
       this.footerHeight = 42;
@@ -1394,22 +1395,18 @@
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
-      // Bead Dimensions
       this.beadRx = 27;
       this.beadRy = 13;
       this.beadStep = 30;
 
-      // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
 
-      // Column & Selection State
       this.rods = [];
       this.pulsePhase = 0;
       this.selectedRodIndex = 0;
       this.selectedBeadIndex = 1;
       this.hoveredBead = null;
 
-      // Active Dragging, Ripples, Shockwaves, Sparks, Bridges & Floating Telemetry
       this.dragState = null;
       this.snapRipples = [];
       this.shockwaves = [];
@@ -1419,7 +1416,6 @@
       this.onBridgeFormed = null;
       this.onCounterweightImpact = null;
 
-      // Cracking Stone Counterweights Hazard Management
       this.counterweights = [];
       this.spawnTimer = 3.0;
       this.currentLevel = 1;
@@ -1428,9 +1424,6 @@
       this.syncSelectionFlags();
     }
 
-    /**
-     * Rebuilds the Abacus tablet dimensions and rod layout for a given column count.
-     */
     configureLayout({ columns, width, height, offsetY }) {
       this.columns = columns;
       this.width = width;
@@ -1568,12 +1561,6 @@
       return tex;
     }
 
-    /**
-     * Loads the chamber cipher.
-     * Level 1: Single-screen introductory layout in the quiet outer Imperial Terrace Garden,
-     *          featuring a 2-column Jade Abacus, clear target sums, and zero counterweights.
-     * Levels 2+: Deeper chambers scaling up to 9 columns with Cracking Stone Counterweights.
-     */
     loadChamberCipher(level = 1) {
       this.currentLevel = level;
       this.dragState = null;
@@ -1589,8 +1576,13 @@
         return;
       }
 
-      // Deeper Chambers (Levels 2–5): Scale columns from 5 up to 9
-      const colCount = Math.min(9, 3 + level * 2);
+      if (level === 2) {
+        this.loadSanctumLevel2();
+        return;
+      }
+
+      // Deeper Chambers (Levels 3–5): 6 to 9 columns
+      const colCount = Math.min(9, 2 + level * 2);
       const tabletWidth = Math.min(920, 260 + colCount * 74);
       this.configureLayout({
         columns: colCount,
@@ -1647,19 +1639,6 @@
         earthCount: 1 + Math.floor(rand() * 3)
       }));
 
-      const bridgeCol = Math.min(this.columns - 2, 1 + Math.floor(rand() * (this.columns - 3)));
-      const sharedRow = 0;
-      if (
-        this.rods[bridgeCol].earthBeads[sharedRow].polarity !==
-        this.rods[bridgeCol + 1].earthBeads[sharedRow].polarity
-      ) {
-        solutionStates[bridgeCol].earthCount = Math.max(1, solutionStates[bridgeCol].earthCount);
-        solutionStates[bridgeCol + 1].earthCount = Math.max(
-          1,
-          solutionStates[bridgeCol + 1].earthCount
-        );
-      }
-
       this.rods.forEach((rod, cIdx) => {
         const sol = solutionStates[cIdx];
         let target = sol.heaven ? rod.heavenBead.signedValueWhenActive() : 0;
@@ -1677,20 +1656,14 @@
       this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
 
-      // Spawn Cracking Stone Counterweights in Level 2+
       this.spawnCounterweight(Math.floor(rand() * this.columns));
-      if (level >= 3) {
-        this.spawnCounterweight((this.counterweights[0].rodIndex + 2) % this.columns);
-      }
-      this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+      this.spawnCounterweight((this.counterweights[0].rodIndex + 3) % this.columns);
+      this.spawnTimer = Math.max(4.2, 7.5 - level * 0.65);
     }
 
     /**
      * Level 1 Exact Introductory Setup:
-     * - 2-column Jade Abacus centered in the quiet outer Imperial Terrace Garden.
-     * - Column 0 (Left): Target = +2 (Slide top +2 Yang Earth bead up to the gold bar).
-     * - Column 1 (Right): Target = -2 (Slide top -2 Yin Earth bead up to the gold bar — which also
-     *   demonstrates forming a Stable Jade Bridge between +2 Yang and -2 Yin!).
+     * - 2-column Jade Abacus in the quiet outer Imperial Terrace Garden.
      * - Zero active cracking stone counterweights.
      */
     loadIntroductoryLevel1() {
@@ -1701,7 +1674,6 @@
         offsetY: 36
       });
 
-      // Column 0 (Left): Yang-focused column (+5 Heaven; +2, +1, -1, +2 Earth), Target = +2
       const leftRod = this.rods[0];
       leftRod.heavenBead.polarity = Polarity.YANG;
       leftRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
@@ -1710,10 +1682,9 @@
         eb.polarity = leftPolarities[idx];
         eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
       });
-      leftRod.targetSum = 2; // Solved by sliding top Earth bead (+2) up to the reckoning bar
+      leftRod.targetSum = 2;
       this.recalculateRod(leftRod, false);
 
-      // Column 1 (Right): Yin-focused column (-5 Heaven; -2, -1, +1, -2 Earth), Target = -2
       const rightRod = this.rods[1];
       rightRod.heavenBead.polarity = Polarity.YIN;
       rightRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
@@ -1722,12 +1693,90 @@
         eb.polarity = rightPolarities[idx];
         eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
       });
-      rightRod.targetSum = -2; // Solved by sliding top Earth bead (-2) up to the reckoning bar
+      rightRod.targetSum = -2;
       this.recalculateRod(rightRod, false);
 
       this.selectedRodIndex = 0;
-      this.selectedBeadIndex = 1; // Focus directly on the top Earth bead of Column 1
+      this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
+    }
+
+    /**
+     * Level 2 Exact Inner Sanctum Setup:
+     * - 4-column Jade Abacus centered in the Inner Sanctum.
+     * - Hand-crafted dual-bridge polarity architecture:
+     *   • Col 0 & Col 1 form a Stable Jade Bridge on Earth Row 0 (+2 Yang <-> -2 Yin)
+     *     while balancing complex multi-bead sums:
+     *       Col 0: Heaven(+5) + Earth0(+2) + Earth1(-1) = +6
+     *       Col 1: Earth0(-2) + Earth1(+1) = -1
+     *   • Col 2 & Col 3 form a Stable Jade Bridge on Earth Row 0 (+2 Yang <-> -2 Yin)
+     *     while balancing complex multi-bead sums:
+     *       Col 2: Earth0(+2) + Earth1(+1) + Earth2(-1) = +2
+     *       Col 3: Heaven(-5) + Earth0(-2) + Earth1(+1) = -6
+     * - Active Cracking Stone Counterweights immediately threaten the columns, requiring
+     *   players to lock both Stable Bridges to cushion every rod against impacts!
+     */
+    loadSanctumLevel2() {
+      this.configureLayout({
+        columns: 4,
+        width: 560,
+        height: 455,
+        offsetY: 78
+      });
+
+      const columnSpecs = [
+        {
+          // Col 0: Heaven(+5), Earth: [+2, -1, -1, +2] -> Active Heaven + Earth[0..1] = +6
+          heavenPol: Polarity.YANG,
+          earthPols: [Polarity.YANG, Polarity.YIN, Polarity.YIN, Polarity.YANG],
+          targetSum: 6
+        },
+        {
+          // Col 1: Heaven(-5), Earth: [-2, +1, -1, +2] -> Active Earth[0..1] = -1 (Pairs with Col 0 Earth[0]!)
+          heavenPol: Polarity.YIN,
+          earthPols: [Polarity.YIN, Polarity.YANG, Polarity.YIN, Polarity.YANG],
+          targetSum: -1
+        },
+        {
+          // Col 2: Heaven(+5), Earth: [+2, +1, -1, -2] -> Active Earth[0..2] = +2
+          heavenPol: Polarity.YANG,
+          earthPols: [Polarity.YANG, Polarity.YANG, Polarity.YIN, Polarity.YIN],
+          targetSum: 2
+        },
+        {
+          // Col 3: Heaven(-5), Earth: [-2, +1, +1, -2] -> Active Heaven + Earth[0..1] = -6 (Pairs with Col 2 Earth[0]!)
+          heavenPol: Polarity.YIN,
+          earthPols: [Polarity.YIN, Polarity.YANG, Polarity.YANG, Polarity.YIN],
+          targetSum: -6
+        }
+      ];
+
+      this.rods.forEach((rod, cIdx) => {
+        const spec = columnSpecs[cIdx];
+        rod.impactFlash = 0;
+        rod.cushionedFlash = 0;
+
+        rod.heavenBead.polarity = spec.heavenPol;
+        rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
+
+        rod.earthBeads.forEach((eb, idx) => {
+          eb.polarity = spec.earthPols[idx];
+          eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
+        });
+
+        rod.targetSum = spec.targetSum;
+        this.recalculateRod(rod, false);
+      });
+
+      this.selectedRodIndex = 0;
+      this.selectedBeadIndex = 1;
+      this.syncSelectionFlags();
+
+      // Launch immediate staggered Cracking Stone Counterweights on Col 1 and Col 3
+      // so the player sees the threat right away and races to forge Stable Bridges!
+      this.spawnCounterweight(1, 9.5);
+      this.spawnCounterweight(3, 13.5);
+      this.spawnTimer = 5.0;
     }
 
     // -------------------------------------------------------------------------
@@ -1994,8 +2043,7 @@
       }
     }
 
-    spawnCounterweight(preferredRodIndex = null) {
-      // Level 1 features no active cracking stone counterweights
+    spawnCounterweight(preferredRodIndex = null, customDuration = null) {
       if (this.currentLevel === 1) return false;
 
       const occupied = new Set(
@@ -2013,11 +2061,14 @@
       }
 
       const rod = this.rods[rodIndex];
-      const baseDuration = Math.max(7.5, 12.0 - this.currentLevel * 0.75);
-      const crackDuration = baseDuration + (Math.random() - 0.5) * 2.0;
+      const baseDuration = Math.max(7.5, 11.5 - this.currentLevel * 0.75);
+      const crackDuration =
+        customDuration !== null
+          ? customDuration
+          : baseDuration + (Math.random() - 0.5) * 2.0;
 
       const cw = new StoneCounterweight({
-        id: `CW_${Date.now()}_${rodIndex}`,
+        id: `CW_${Date.now()}_${rodIndex}_${Math.random().toString(36).slice(2, 6)}`,
         rodIndex,
         rodX: rod.x,
         anchorY: this.y - 104,
@@ -2443,9 +2494,12 @@
         }
       }
 
-      // Level 1 has zero cracking stone counterweights; Levels 2+ spawn them dynamically
+      // Level 1 has zero cracking stone counterweights; Level 2+ continuously threatens columns
       if (!isLockedOut && this.currentLevel > 1) {
-        const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
+        const maxConcurrent = Math.min(
+          3,
+          this.currentLevel === 2 ? 2 : 1 + Math.floor(this.currentLevel / 2)
+        );
         const activeCws = this.counterweights.filter(
           (cw) => cw.state === 'CRACKING' || cw.state === 'WARNING' || cw.state === 'FALLING'
         );
@@ -2454,7 +2508,8 @@
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
             this.spawnCounterweight();
-            this.spawnTimer = Math.max(4.0, 8.0 - this.currentLevel * 0.65);
+            this.spawnTimer =
+              this.currentLevel === 2 ? 5.2 : Math.max(4.0, 8.0 - this.currentLevel * 0.65);
           }
         }
       }
@@ -2543,19 +2598,12 @@
       ctx.restore();
     }
 
-    /**
-     * Renders non-intrusive, etched jade diegetic hints on Level 1:
-     * - Glowing upward arrows beside unmatched Earth beads showing how to slide them to the bar
-     * - Callout sigils pointing to the Target Sum header and Current Column Sum footer
-     * - Subtle Opposite-Polarity Bridge hint once one column is aligned
-     */
     renderLevel1DiegeticHints(ctx) {
       const pulse = 0.55 + 0.45 * Math.sin(this.pulsePhase * 1.4);
       const bob = Math.sin(this.pulsePhase * 2.0) * 4;
 
       ctx.save();
 
-      // 1. Etched Diegetic Callout on Left Margin: Target Sum & Reckoning Beam
       const leftMarginX = this.x - 18;
       const headerMidY = this.y + this.frameThickness + this.headerHeight * 0.45;
       const footerMidY = this.innerBottom + this.footerHeight * 0.55;
@@ -2563,16 +2611,13 @@
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
 
-      // Target Sum Hint Arrow
       ctx.font = '700 11px monospace';
       ctx.fillStyle = `rgba(227, 199, 114, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
       ctx.fillText('TARGET SUM ▸', leftMarginX, headerMidY);
 
-      // Current Sum Hint Arrow
       ctx.fillStyle = `rgba(46, 229, 157, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
       ctx.fillText('COLUMN SUM ▸', leftMarginX, footerMidY);
 
-      // 2. Right Margin Diegetic Hint: Polarity & Bridge Rule
       const rightMarginX = this.x + this.width + 18;
       ctx.textAlign = 'left';
       ctx.font = '600 11px monospace';
@@ -2581,11 +2626,10 @@
       ctx.fillStyle = 'rgba(138, 166, 155, 0.85)';
       ctx.fillText('  DRAG / CLICK  OR  [WASD + SPACE]', rightMarginX, this.beamY + 10);
 
-      // 3. Glowing Animated Slide-Up Arrows next to the target Earth beads on unmatched rods
       this.rods.forEach((rod, cIdx) => {
         if (rod.isMatched) return;
 
-        const targetBead = rod.earthBeads[0]; // Topmost Earth bead (+2 on left, -2 on right)
+        const targetBead = rod.earthBeads[0];
         const arrowX = cIdx === 0 ? rod.x - this.beadRx - 16 : rod.x + this.beadRx + 16;
         const startY = targetBead.y - 4 + bob;
         const endY = this.beamY + this.beamThickness * 0.5 + 16 + bob;
@@ -2598,13 +2642,11 @@
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
 
-        // Dotted Trajectory Line toward Reckoning Bar
         ctx.beginPath();
         ctx.moveTo(arrowX, startY);
         ctx.lineTo(arrowX, endY);
         ctx.stroke();
 
-        // Crisp Upward Chevron Arrowhead
         ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(arrowX, endY - 7);
@@ -2615,7 +2657,6 @@
         ctx.restore();
       });
 
-      // 4. Contextual Bottom Diegetic Prompt beneath the Abacus
       const matchedCount = this.rods.filter((r) => r.isMatched).length;
       ctx.textAlign = 'center';
       ctx.font = '600 12px monospace';
@@ -3086,7 +3127,9 @@
       const footerCaption =
         this.currentLevel === 1
           ? '❖  OUTER TERRACE  •  G0744  ❖'
-          : `❖  PAIR ADJACENT 陰+陽 TO CUSHION COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`;
+          : this.currentLevel === 2
+            ? `❖  INNER SANCTUM  •  BRIDGES SHIELD (${this.bridges.length} LOCKED)  ❖`
+            : `❖  PAIR ADJACENT 陰+陽 TO CUSHION COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`;
       ctx.fillText(footerCaption, this.x + this.width / 2, bottomMidY);
 
       ctx.restore();
@@ -3385,6 +3428,7 @@
       };
 
       this.screenShake = 0;
+      this.sanctumTransitionAlpha = 0;
 
       // Ledger Lock Countdown & Psychological Horror Escalation System
       this.ledger = new LedgerLockSystem();
@@ -3397,7 +3441,7 @@
         this.setState(GameState.GAME_OVER);
       };
 
-      // Core Jade-Tablet Abacus Instance (starts with Level 1 2-column configuration)
+      // Core Jade-Tablet Abacus Instance
       this.abacus = new JadeAbacus({ columns: 2, width: 390, height: 455 });
 
       // Wire Strategic Bridge & Cracking Stone Counterweight Callbacks
@@ -3425,9 +3469,10 @@
         }
       };
 
-      // Atmospheric & Environment State
+      // Atmospheric & Environment State (Outer Garden vs. Inner Sanctum Backdrops)
       this.ambientPulse = 0;
-      this.offscreenBg = null;
+      this.offscreenOuterGarden = null;
+      this.offscreenInnerSanctum = null;
       this.fogLayers = [];
       this.particles = [];
       this.lanterns = [
@@ -3441,6 +3486,7 @@
         hudLevel: document.getElementById('hud-level'),
         hudScore: document.getElementById('hud-score'),
         hudIntegrity: document.getElementById('hud-integrity'),
+        levelSummary: document.getElementById('level-summary'),
         overlays: {
           [GameState.MENU]: document.getElementById('overlay-menu'),
           [GameState.LEVEL_COMPLETE]: document.getElementById('overlay-level-complete'),
@@ -3456,7 +3502,7 @@
       this.configureCanvasScaling();
       window.addEventListener('resize', () => this.configureCanvasScaling());
 
-      this.bakeStaticEnvironment();
+      this.bakeStaticEnvironments();
       this.initAtmosphere();
 
       this.bindUIEvents();
@@ -3482,11 +3528,16 @@
       };
     }
 
-    bakeStaticEnvironment() {
-      this.offscreenBg = document.createElement('canvas');
-      this.offscreenBg.width = LOGICAL_WIDTH;
-      this.offscreenBg.height = LOGICAL_HEIGHT;
-      const bctx = this.offscreenBg.getContext('2d', { alpha: false });
+    bakeStaticEnvironments() {
+      this.offscreenOuterGarden = this.createOuterGardenBackdrop();
+      this.offscreenInnerSanctum = this.createInnerSanctumBackdrop();
+    }
+
+    createOuterGardenBackdrop() {
+      const canvas = document.createElement('canvas');
+      canvas.width = LOGICAL_WIDTH;
+      canvas.height = LOGICAL_HEIGHT;
+      const bctx = canvas.getContext('2d', { alpha: false });
       const rand = createSeededRandom(7442026);
 
       const skyGrad = bctx.createLinearGradient(0, 0, 0, 500);
@@ -3552,6 +3603,114 @@
       this.lanterns.forEach((lantern) => {
         this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
       });
+
+      return canvas;
+    }
+
+    /**
+     * Inner Sanctum Backdrop (Level 2+):
+     * Towering carved obsidian colonnade pillars, crimson-gold Imperial Torii archway,
+     * etched jade astrolabe mandala on the sanctuary back wall, and polished temple floor.
+     */
+    createInnerSanctumBackdrop() {
+      const canvas = document.createElement('canvas');
+      canvas.width = LOGICAL_WIDTH;
+      canvas.height = LOGICAL_HEIGHT;
+      const bctx = canvas.getContext('2d', { alpha: false });
+      const rand = createSeededRandom(20260744);
+
+      const vaultGrad = bctx.createLinearGradient(0, 0, 0, 520);
+      vaultGrad.addColorStop(0.0, '#040706');
+      vaultGrad.addColorStop(0.5, '#0a1411');
+      vaultGrad.addColorStop(1.0, '#10211b');
+      bctx.fillStyle = vaultGrad;
+      bctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const cx = LOGICAL_WIDTH / 2;
+      const cy = 260;
+      bctx.save();
+      bctx.strokeStyle = 'rgba(46, 229, 157, 0.09)';
+      bctx.lineWidth = 2;
+      [150, 210, 275, 340].forEach((r) => {
+        bctx.beginPath();
+        bctx.arc(cx, cy, r, 0, Math.PI * 2);
+        bctx.stroke();
+      });
+
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        bctx.beginPath();
+        bctx.moveTo(cx + Math.cos(ang) * 150, cy + Math.sin(ang) * 150);
+        bctx.lineTo(cx + Math.cos(ang) * 340, cy + Math.sin(ang) * 340);
+        bctx.stroke();
+      }
+      bctx.restore();
+
+      bctx.fillStyle = '#070c0a';
+      bctx.strokeStyle = 'rgba(200, 169, 98, 0.28)';
+      bctx.lineWidth = 2;
+
+      bctx.fillRect(210, 92, 860, 22);
+      bctx.strokeRect(210, 92, 860, 22);
+      bctx.fillRect(245, 138, 790, 14);
+      bctx.strokeRect(245, 138, 790, 14);
+
+      bctx.beginPath();
+      bctx.moveTo(185, 84);
+      bctx.quadraticCurveTo(215, 96, 240, 92);
+      bctx.lineTo(240, 108);
+      bctx.lineTo(195, 102);
+      bctx.closePath();
+      bctx.fill();
+
+      bctx.beginPath();
+      bctx.moveTo(1095, 84);
+      bctx.quadraticCurveTo(1065, 96, 1040, 92);
+      bctx.lineTo(1040, 108);
+      bctx.lineTo(1085, 102);
+      bctx.closePath();
+      bctx.fill();
+
+      const pillarXs = [64, 268, 1012, 1216];
+      pillarXs.forEach((px, idx) => {
+        const pw = idx === 0 || idx === 3 ? 54 : 38;
+        const pGrad = bctx.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
+        pGrad.addColorStop(0.0, '#050908');
+        pGrad.addColorStop(0.35, '#13241e');
+        pGrad.addColorStop(0.65, '#1b332b');
+        pGrad.addColorStop(1.0, '#050807');
+
+        bctx.fillStyle = pGrad;
+        bctx.fillRect(px - pw / 2, 0, pw, 495);
+
+        bctx.fillStyle = '#78602c';
+        bctx.fillRect(px - pw / 2 - 4, 136, pw + 8, 8);
+        bctx.fillRect(px - pw / 2 - 6, 475, pw + 12, 16);
+
+        bctx.strokeStyle = 'rgba(46, 229, 157, 0.18)';
+        bctx.lineWidth = 1.2;
+        bctx.beginPath();
+        bctx.moveTo(px, 155);
+        bctx.lineTo(px, 465);
+        bctx.stroke();
+      });
+
+      const horizonY = 485;
+      const floorGrad = bctx.createLinearGradient(0, horizonY, 0, LOGICAL_HEIGHT);
+      floorGrad.addColorStop(0, '#09110e');
+      floorGrad.addColorStop(0.45, '#0f1b17');
+      floorGrad.addColorStop(1, '#060a08');
+      bctx.fillStyle = floorGrad;
+      bctx.fillRect(0, horizonY, LOGICAL_WIDTH, LOGICAL_HEIGHT - horizonY);
+
+      this.drawTerraceTiles(bctx, horizonY, LOGICAL_HEIGHT, rand);
+      this.drawStoneBalustrade(bctx, horizonY);
+
+      this.lanterns.forEach((lantern) => {
+        this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
+      });
+
+      return canvas;
     }
 
     drawMountainRange(ctx, baseY, amplitude, color, phaseOffset) {
@@ -3809,31 +3968,43 @@
     }
 
     getChamberDuration(level) {
-      // Level 1 provides a generous 75s introductory Ledger Seal timer
       if (level === 1) return 75.0;
+      if (level === 2) return 68.0;
       return Math.max(48, 72 - level * 4);
+    }
+
+    /**
+     * Transitions smoothly into a specific chamber level, resetting timers,
+     * loading the chamber's Abacus layout, and triggering a subtle jade fade-in.
+     */
+    enterLevel(level) {
+      this.session.level = level;
+      this.screenShake = 0;
+      this.sanctumTransitionAlpha = 1.0;
+      this.ledger.reset(this.getChamberDuration(level));
+      this.abacus.loadChamberCipher(level);
+      this.updateHUD();
+      this.setState(GameState.PLAYING);
     }
 
     bindUIEvents() {
       document.getElementById('btn-start').addEventListener('click', () => {
         this.resetSession();
-        this.setState(GameState.PLAYING);
+        this.enterLevel(1);
       });
 
       document.getElementById('btn-next-level').addEventListener('click', () => {
         if (this.session.level < this.session.maxLevels) {
-          this.session.level += 1;
-          this.ledger.reset(this.getChamberDuration(this.session.level));
-          this.abacus.loadChamberCipher(this.session.level);
-          this.setState(GameState.PLAYING);
+          this.enterLevel(this.session.level + 1);
         } else {
           this.setState(GameState.VICTORY);
         }
       });
 
       document.getElementById('btn-retry').addEventListener('click', () => {
-        this.resetSession();
-        this.setState(GameState.PLAYING);
+        const retryLevel = this.session.level;
+        this.session.integrity = 100;
+        this.enterLevel(retryLevel);
       });
 
       document.getElementById('btn-restart').addEventListener('click', () => {
@@ -3848,10 +4019,23 @@
         !this.ledger.isSlamming &&
         this.abacus.isAllMatched()
       ) {
-        const bridgeBonus = this.abacus.bridges.length * 100;
+        const completedLevel = this.session.level;
+        const bridgeCount = this.abacus.bridges.length;
+        const bridgeBonus = bridgeCount * 100;
         const timeBonus = Math.ceil(this.ledger.remaining) * 5;
-        this.session.score += 250 * this.session.level + bridgeBonus + timeBonus;
+        this.session.score += 250 * completedLevel + bridgeBonus + timeBonus;
         this.updateHUD();
+
+        if (this.ui.levelSummary) {
+          if (completedLevel === 1) {
+            this.ui.levelSummary.textContent =
+              'OUTER TERRACE SEALED. DESCEND INTO THE INNER SANCTUM (4 NODES & FALLING COUNTERWEIGHTS).';
+          } else {
+            this.ui.levelSummary.textContent =
+              `CHAMBER 0${completedLevel} RECONCILED  •  ${bridgeCount} STABLE BRIDGE${bridgeCount === 1 ? '' : 'S'} FORGED.`;
+          }
+        }
+
         this.setState(GameState.LEVEL_COMPLETE);
       }
     }
@@ -3941,6 +4125,7 @@
       this.session.score = 0;
       this.session.integrity = 100;
       this.screenShake = 0;
+      this.sanctumTransitionAlpha = 0;
       this.ledger.reset(this.getChamberDuration(1));
       this.abacus.loadChamberCipher(1);
       this.updateHUD();
@@ -4011,6 +4196,10 @@
         this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
       }
 
+      if (this.sanctumTransitionAlpha > 0) {
+        this.sanctumTransitionAlpha = Math.max(0, this.sanctumTransitionAlpha - dt * 1.4);
+      }
+
       for (let i = 0; i < this.fogLayers.length; i++) {
         const fog = this.fogLayers[i];
         fog.x += fog.speed * dt;
@@ -4062,8 +4251,12 @@
         ctx.translate(shakeX, shakeY);
       }
 
-      // 1. Pre-baked Imperial Terrace Gardens Backdrop
-      ctx.drawImage(this.offscreenBg, 0, 0);
+      // 1. Pre-baked Backdrop (Level 1 = Outer Terrace Garden, Level 2+ = Inner Sanctum)
+      const backdrop =
+        this.session.level === 1
+          ? this.offscreenOuterGarden
+          : this.offscreenInnerSanctum;
+      ctx.drawImage(backdrop, 0, 0);
 
       // 2. Drifting Mist & Fog Layers
       this.renderFogLayers(ctx);
@@ -4089,6 +4282,12 @@
       if (this.currentState === GameState.PLAYING) {
         this.ledger.renderHorrorAtmosphere(ctx);
         this.ledger.renderStoneSlamOverlay(ctx);
+      }
+
+      // 7. Smooth Chamber Entry Veil Fade
+      if (this.sanctumTransitionAlpha > 0) {
+        ctx.fillStyle = `rgba(6, 12, 10, ${this.sanctumTransitionAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       }
 
       ctx.restore();
