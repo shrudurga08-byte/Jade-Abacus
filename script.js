@@ -3,8 +3,8 @@
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
  * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
  * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
- * Ledger Lock Countdown with Psychological Horror Escalation, and
- * Cracking Stone Counterweights Hazard Mechanics
+ * Ledger Lock Countdown with Psychological Horror Escalation,
+ * Cracking Stone Counterweights, and Precise 2D AABB + Circle-to-Box Collision Physics
  */
 
 (function () {
@@ -50,14 +50,104 @@
   }
 
   /**
+   * 2D Spatial Collision Primitives (AABB & Circle-to-Box)
+   */
+  const Collision2D = Object.freeze({
+    /**
+     * Axis-Aligned Bounding Box overlap & Minimum Translation Vector (MTV) test
+     */
+    intersectAABB(a, b) {
+      const dx = (a.x + a.w * 0.5) - (b.x + b.w * 0.5);
+      const dy = (a.y + a.h * 0.5) - (b.y + b.h * 0.5);
+      const combinedHalfW = (a.w + b.w) * 0.5;
+      const combinedHalfH = (a.h + b.h) * 0.5;
+
+      const overlapX = combinedHalfW - Math.abs(dx);
+      const overlapY = combinedHalfH - Math.abs(dy);
+
+      if (overlapX <= 0 || overlapY <= 0) {
+        return { hit: false, overlapX: 0, overlapY: 0, signX: 0, signY: 0 };
+      }
+
+      return {
+        hit: true,
+        overlapX,
+        overlapY,
+        signX: dx >= 0 ? 1 : -1,
+        signY: dy >= 0 ? 1 : -1
+      };
+    },
+
+    /**
+     * Exact Circle-to-AABB intersection test returning closest contact point, normal, and penetration depth
+     */
+    intersectCircleAABB(circle, box) {
+      const closestX = Math.max(box.x, Math.min(circle.x, box.x + box.w));
+      const closestY = Math.max(box.y, Math.min(circle.y, box.y + box.h));
+
+      const distX = circle.x - closestX;
+      const distY = circle.y - closestY;
+      const distSq = distX * distX + distY * distY;
+
+      if (distSq > circle.r * circle.r) {
+        return { hit: false, contactX: closestX, contactY: closestY, penetration: 0, nx: 0, ny: 0 };
+      }
+
+      const dist = Math.sqrt(distSq);
+      let nx = 0;
+      let ny = -1;
+      let penetration = circle.r - dist;
+
+      if (dist > 0.0001) {
+        nx = distX / dist;
+        ny = distY / dist;
+      } else {
+        // Circle center lies inside the AABB; resolve along shallowest exit axis
+        const leftPen = Math.abs(circle.x - box.x);
+        const rightPen = Math.abs(box.x + box.w - circle.x);
+        const topPen = Math.abs(circle.y - box.y);
+        const botPen = Math.abs(box.y + box.h - circle.y);
+        const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+
+        if (minPen === topPen) {
+          nx = 0;
+          ny = -1;
+          penetration = circle.r + topPen;
+        } else if (minPen === botPen) {
+          nx = 0;
+          ny = 1;
+          penetration = circle.r + botPen;
+        } else if (minPen === leftPen) {
+          nx = -1;
+          ny = 0;
+          penetration = circle.r + leftPen;
+        } else {
+          nx = 1;
+          ny = 0;
+          penetration = circle.r + rightPen;
+        }
+      }
+
+      return {
+        hit: true,
+        contactX: closestX,
+        contactY: closestY,
+        penetration,
+        nx,
+        ny
+      };
+    }
+  });
+
+  /**
    * Individual Interactive Bead Entity
    * Models underdamped harmonic spring physics along a vertical rod,
-   * pointer/touch drag tracking with discrete slot snapping, Yin/Yang polarity rendering,
-   * and Stable Jade Bridge locking state.
+   * AABB & Circle collision hulls for chain-sliding physics and counterweight impacts.
    */
   class Bead {
-    constructor({ rodIndex, deck, slotIndex, beadSlotId, value, polarity, restY, activeY, rx, ry }) {
+    constructor({ rodIndex, rodX, deck, slotIndex, beadSlotId, value, polarity, restY, activeY, rx, ry }) {
       this.rodIndex = rodIndex;
+      this.rodX = rodX;
       this.deck = deck; // 'HEAVEN' or 'EARTH'
       this.slotIndex = slotIndex;
       this.beadSlotId = beadSlotId;
@@ -91,6 +181,29 @@
 
       this.impactPulse = 0;
       this.phase = (rodIndex * 0.7 + slotIndex * 1.1) % (Math.PI * 2);
+    }
+
+    /**
+     * 2D Axis-Aligned Bounding Box for rod-stacking & counterweight collisions
+     */
+    getAABB() {
+      return {
+        x: this.rodX - this.rx,
+        y: this.y - this.ry,
+        w: this.rx * 2,
+        h: this.ry * 2
+      };
+    }
+
+    /**
+     * 2D Circle hull for Circle-to-Box counterweight impact detection
+     */
+    getCircleHull() {
+      return {
+        x: this.rodX,
+        y: this.y,
+        r: (this.rx + this.ry) * 0.5
+      };
     }
 
     get isLockedInBridge() {
@@ -162,7 +275,6 @@
       this.bridgeLockAnim += (targetLock - this.bridgeLockAnim) * Math.min(1, dt * 10);
 
       if (this.dragging) {
-        this.vy = 0;
         return;
       }
 
@@ -455,21 +567,17 @@
 
   /**
    * Cracking Stone Counterweight Hazard Entity
-   * - Suspended above an abacus column via a frayed rope and iron chain.
-   * - Accumulates crackProgress (0% -> 100%) with glowing magma/jade fissures.
-   * - Enters a 2.0-second WARNING telegraph state (falling stone dust particles,
-   *   violently shaking chains, and target column warning beam) before snapping and dropping.
-   * - Slams onto the column, dislodging unlocked beads and dealing stability damage unless
-   *   cushioned by a Stable Polarity Bridge.
+   * Exposes a 2D AABB collision hull so it physically collides with active Stable Bridges
+   * (Circle-to-Box against bridge medallion/beam) and individual Beads on the rod.
    */
   class StoneCounterweight {
-    constructor({ id, rodIndex, rodX, anchorY, impactY, crackDuration }) {
+    constructor({ id, rodIndex, rodX, anchorY, defaultImpactY, crackDuration }) {
       this.id = id;
       this.rodIndex = rodIndex;
       this.rodX = rodX;
-      this.anchorY = anchorY; // Top suspension beam Y
+      this.anchorY = anchorY;
       this.suspendY = anchorY + 52;
-      this.impactY = impactY; // Top edge of target abacus column
+      this.defaultImpactY = defaultImpactY;
 
       this.x = rodX;
       this.y = this.suspendY;
@@ -478,27 +586,21 @@
       this.width = 48;
       this.height = 42;
 
-      this.crackDuration = crackDuration; // Total seconds from 0% to 100%
-      this.crackProgress = 0; // 0 to 100
-      this.warningWindow = 2.0; // 2-second warning telegraph prior to drop
+      this.crackDuration = crackDuration;
+      this.crackProgress = 0;
+      this.warningWindow = 2.0;
 
-      // Lifecycle states: 'CRACKING' -> 'WARNING' -> 'FALLING' -> 'SHATTERING' -> 'DONE'
       this.state = 'CRACKING';
       this.swayPhase = Math.random() * Math.PI * 2;
       this.dustTimer = 0;
       this.shatterTimer = 0;
 
-      // Pre-generate procedural fissure fracture lines across the stone block
       this.cracks = this.generateCrackPaths();
-
-      // Local particles: falling telegraph stone dust + shattered stone/ember debris
       this.dustParticles = [];
       this.shatterShards = [];
       this.snappedChainLinks = Array.from({ length: 4 }, (_, i) => ({
         x: rodX,
-        y: anchorY + 12 + i * 11,
-        vx: (Math.random() - 0.5) * 40,
-        vy: 0
+        y: anchorY + 12 + i * 11
       }));
     }
 
@@ -509,6 +611,18 @@
     get timeRemaining() {
       const remainingRatio = Math.max(0, (100 - this.crackProgress) / 100);
       return remainingRatio * this.crackDuration;
+    }
+
+    /**
+     * 2D Axis-Aligned Bounding Box for physical collision detection
+     */
+    getAABB() {
+      return {
+        x: this.x - this.width * 0.5,
+        y: this.y - this.height * 0.5,
+        w: this.width,
+        h: this.height
+      };
     }
 
     generateCrackPaths() {
@@ -565,16 +679,21 @@
       });
     }
 
-    spawnShatterDebris(cushioned = false) {
-      const shardCount = 22;
+    shatterAt(impactX, impactY, cushioned = false) {
+      this.x = impactX;
+      this.y = impactY;
+      this.state = 'SHATTERING';
+      this.shatterTimer = 0.85;
+
+      const shardCount = 24;
       for (let i = 0; i < shardCount; i++) {
         const angle = -Math.PI + Math.random() * Math.PI;
-        const speed = 90 + Math.random() * 240;
+        const speed = 110 + Math.random() * 260;
         this.shatterShards.push({
-          x: this.x + (Math.random() - 0.5) * 32,
-          y: this.impactY,
+          x: impactX + (Math.random() - 0.5) * 32,
+          y: impactY,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 60,
+          vy: Math.sin(angle) * speed - 70,
           rot: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 14,
           size: 3 + Math.random() * 5.5,
@@ -586,7 +705,6 @@
     }
 
     update(dt) {
-      // Update falling dust particles
       for (let i = this.dustParticles.length - 1; i >= 0; i--) {
         const d = this.dustParticles[i];
         d.x += d.vx * dt;
@@ -598,7 +716,6 @@
         }
       }
 
-      // Update shattered stone fragments
       for (let i = this.shatterShards.length - 1; i >= 0; i--) {
         const s = this.shatterShards[i];
         s.x += s.vx * dt;
@@ -622,8 +739,7 @@
         }
 
         if (this.state === 'WARNING') {
-          // 2-Second Warning Telegraph: rapid chain shaking & continuous falling stone dust
-          const urgency = 1 - rem / this.warningWindow; // 0 -> 1 over the final 2 seconds
+          const urgency = 1 - rem / this.warningWindow;
           const shakeAmp = 2.0 + urgency * 4.5;
           this.x = this.rodX + Math.sin(this.swayPhase) * shakeAmp;
           this.y = this.suspendY + Math.cos(this.swayPhase * 1.7) * (1.0 + urgency * 2.0);
@@ -634,7 +750,6 @@
             this.spawnDustParticle(true);
           }
         } else {
-          // Gradual cracking sway & sparse dust flakes
           this.x = this.rodX + Math.sin(this.swayPhase) * (1.2 + (this.crackProgress / 100) * 1.4);
           this.y = this.suspendY;
 
@@ -647,30 +762,22 @@
           }
         }
 
-        // Rope/Chain snaps at 100% crackProgress
         if (this.crackProgress >= 100) {
           this.state = 'FALLING';
           this.x = this.rodX;
-          this.vy = 140;
+          this.vy = 260;
         }
-        return false;
+        return;
       }
 
       if (this.state === 'FALLING') {
-        this.vy += 1850 * dt;
+        this.vy += 1950 * dt;
         this.y += this.vy * dt;
 
         if (Math.random() < 0.75) {
           this.spawnDustParticle(true);
         }
-
-        if (this.y >= this.impactY) {
-          this.y = this.impactY;
-          this.state = 'SHATTERING';
-          this.shatterTimer = 0.85;
-          return true; // Signal column impact!
-        }
-        return false;
+        return;
       }
 
       if (this.state === 'SHATTERING') {
@@ -684,33 +791,29 @@
           this.state = 'DONE';
         }
       }
-
-      return false;
     }
 
     render(ctx) {
       ctx.save();
 
-      // 1. Target Column Warning Beacon Beam during 2.0s Telegraph & Fall
       if (this.state === 'WARNING' || this.state === 'FALLING') {
         const rem = this.timeRemaining;
         const urgency = this.state === 'FALLING' ? 1 : 1 - rem / this.warningWindow;
         const flash = 0.55 + 0.45 * Math.sin(this.swayPhase * 1.4);
 
-        const beamGrad = ctx.createLinearGradient(0, this.y, 0, this.impactY + 120);
+        const beamGrad = ctx.createLinearGradient(0, this.y, 0, this.defaultImpactY + 180);
         beamGrad.addColorStop(0.0, `rgba(255, 92, 56, ${(0.28 * urgency * flash).toFixed(3)})`);
         beamGrad.addColorStop(0.6, `rgba(217, 56, 41, ${(0.16 * urgency * flash).toFixed(3)})`);
         beamGrad.addColorStop(1.0, 'rgba(217, 56, 41, 0)');
 
         ctx.fillStyle = beamGrad;
-        ctx.fillRect(this.rodX - 24, this.y, 48, this.impactY + 120 - this.y);
+        ctx.fillRect(this.rodX - 24, this.y, 48, Math.max(0, this.defaultImpactY + 180 - this.y));
 
-        // Pulsing Warning Chevron right above Target Column Header
         ctx.save();
         ctx.fillStyle = `rgba(255, 115, 75, ${(0.75 + 0.25 * flash).toFixed(3)})`;
         ctx.shadowColor = 'rgba(255, 80, 45, 0.9)';
         ctx.shadowBlur = 10;
-        const wy = this.impactY - 12 + Math.sin(this.swayPhase) * 3;
+        const wy = this.defaultImpactY - 12 + Math.sin(this.swayPhase) * 3;
         ctx.beginPath();
         ctx.moveTo(this.rodX - 10, wy - 7);
         ctx.lineTo(this.rodX + 10, wy - 7);
@@ -720,7 +823,6 @@
         ctx.restore();
       }
 
-      // 2. Ceiling Iron Ring Anchor
       ctx.fillStyle = '#1f2b27';
       ctx.strokeStyle = '#c8a962';
       ctx.lineWidth = 1.5;
@@ -729,14 +831,12 @@
       ctx.fill();
       ctx.stroke();
 
-      // 3. Frayed Rope & Shaking Iron Chain Suspension
       if (this.state === 'CRACKING' || this.state === 'WARNING') {
         this.renderFrayedChain(ctx);
       } else if (this.state === 'SHATTERING') {
         this.renderSnappedChain(ctx);
       }
 
-      // 4. Falling Stone Dust Particles
       for (let i = 0; i < this.dustParticles.length; i++) {
         const d = this.dustParticles[i];
         ctx.fillStyle = `rgba(185, 195, 180, ${(d.alpha * d.life).toFixed(3)})`;
@@ -745,12 +845,10 @@
         ctx.fill();
       }
 
-      // 5. Carved Stone Counterweight Block
       if (this.state === 'CRACKING' || this.state === 'WARNING' || this.state === 'FALLING') {
         this.renderStoneBlock(ctx);
       }
 
-      // 6. Shattered Stone & Glowing Magma/Jade Shards on Impact
       for (let i = 0; i < this.shatterShards.length; i++) {
         const s = this.shatterShards[i];
         ctx.save();
@@ -788,7 +886,6 @@
 
       ctx.save();
 
-      // Frayed Hemp Cord Core
       ctx.strokeStyle = this.state === 'WARNING' ? '#d96b43' : '#7a6845';
       ctx.lineWidth = Math.max(1.2, 3.2 - pct * 1.8);
       ctx.beginPath();
@@ -796,7 +893,6 @@
       ctx.lineTo(botX, botY);
       ctx.stroke();
 
-      // Fraying Stray Rope Fibers
       const fiberCount = Math.floor(2 + pct * 6);
       ctx.strokeStyle = '#a89264';
       ctx.lineWidth = 1;
@@ -811,7 +907,6 @@
         ctx.stroke();
       }
 
-      // Interlocking Iron Chain Links
       const links = 5;
       for (let i = 0; i < links; i++) {
         const t = (i + 0.5) / links;
@@ -855,11 +950,9 @@
 
       ctx.save();
 
-      // 1. Stone Drop Shadow
       ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.fillRect(left + 3, top + 5, w, h);
 
-      // 2. Chiseled Trapezoidal Imperial Stone Counterweight Body
       const stoneGrad = ctx.createLinearGradient(left, top, left + w, top + h);
       stoneGrad.addColorStop(0.0, '#23332d');
       stoneGrad.addColorStop(0.5, '#15211d');
@@ -874,7 +967,6 @@
       ctx.closePath();
       ctx.fill();
 
-      // 3. Iron Binding Cap & Base Rim
       ctx.fillStyle = '#3a4a44';
       ctx.fillRect(left + 4, top, w - 8, 5);
       ctx.fillRect(left, top + h - 5, w, 5);
@@ -883,7 +975,6 @@
       ctx.lineWidth = isWarning ? 1.8 : 1.2;
       ctx.stroke();
 
-      // 4. Glowing Fissure Cracks (Intensity scales 0% -> 100% crackProgress)
       if (pct > 0.05) {
         const pulse = 0.75 + 0.25 * Math.sin(this.swayPhase * (isWarning ? 1.8 : 0.8));
         const glowAlpha = Math.min(1, pct * 1.15) * pulse;
@@ -917,7 +1008,6 @@
         ctx.restore();
       }
 
-      // 5. Engraved Weight Rune ('鎮' = Suppress/Weight) & Crack % Readout
       ctx.font = '700 13px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1300,6 +1390,12 @@
 
   /**
    * Modular Jade-Tablet Abacus Assembly
+   * Enforces:
+   * 1. Continuous 2D AABB chain-sliding collision resolution between beads on the same rod
+   *    (neither Heaven nor Earth beads can overlap; sliding one pushes neighbors smoothly).
+   * 2. Circle-to-Box & AABB collision detection between falling StoneCounterweights and
+   *    active Stable Jade Bridges or individual Beads, spawning impact sparks, shockwave rings,
+   *    and spring velocity knockback.
    */
   class JadeAbacus {
     constructor(options = {}) {
@@ -1338,9 +1434,11 @@
       this.selectedBeadIndex = 1;
       this.hoveredBead = null;
 
-      // Active Dragging, Ripples, Bridges & Floating Telemetry
+      // Active Dragging, Ripples, Shockwaves, Sparks, Bridges & Floating Telemetry
       this.dragState = null;
       this.snapRipples = [];
+      this.shockwaves = [];
+      this.impactSparks = [];
       this.bridges = [];
       this.floatingNotices = [];
       this.onBridgeFormed = null;
@@ -1375,6 +1473,7 @@
 
         const heavenBead = new Bead({
           rodIndex: c,
+          rodX,
           deck: 'HEAVEN',
           slotIndex: 0,
           beadSlotId: 0,
@@ -1391,6 +1490,7 @@
           (val, idx) =>
             new Bead({
               rodIndex: c,
+              rodX,
               deck: 'EARTH',
               slotIndex: idx,
               beadSlotId: idx + 1,
@@ -1475,6 +1575,8 @@
       const rand = createSeededRandom(9000 + level * 137);
       this.dragState = null;
       this.snapRipples = [];
+      this.shockwaves = [];
+      this.impactSparks = [];
       this.bridges = [];
       this.floatingNotices = [];
       this.counterweights = [];
@@ -1555,12 +1657,317 @@
       this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
 
-      // Spawn initial Cracking Stone Counterweights
       this.spawnCounterweight(Math.floor(rand() * this.columns));
       if (level >= 2) {
         this.spawnCounterweight((this.counterweights[0].rodIndex + 4) % this.columns);
       }
       this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. 2D AABB Rod Bead Chain-Sliding Collision Solver
+    // -------------------------------------------------------------------------
+
+    /**
+     * Resolves 2D AABB overlaps between adjacent beads on every rod as well as
+     * frame & reckoning-bar hard bounds, transferring momentum smoothly so beads
+     * push one another cleanly without ever overlapping.
+     */
+    solveRodBeadCollisions(rod) {
+      const minGap = 2.0; // Crisp visual clearance between adjacent bead rims
+
+      // A. Clamp Heaven Bead between Inner Top Frame and Reckoning Bar Top Edge
+      const hb = rod.heavenBead;
+      const heavenTopLimit = this.innerTop + hb.ry + 4;
+      const heavenBotLimit = this.beamY - this.beamThickness * 0.5 - hb.ry - 2;
+      if (hb.y < heavenTopLimit) {
+        hb.y = heavenTopLimit;
+        if (hb.vy < 0) hb.vy *= -0.25;
+      } else if (hb.y > heavenBotLimit) {
+        hb.y = heavenBotLimit;
+        if (hb.vy > 0) hb.vy *= -0.25;
+      }
+
+      // B. Iterative 2D AABB Chain-Sliding Solver for Earth Beads (0 = top .. 3 = bottom)
+      const earthTopLimit = this.beamY + this.beamThickness * 0.5 + this.beadRy + 3;
+      const earthBotLimit = this.innerBottom - this.beadRy - 4;
+
+      for (let iter = 0; iter < 4; iter++) {
+        // Clamp extreme Earth beads to Reckoning Beam & Bottom Frame AABBs
+        const first = rod.earthBeads[0];
+        if (first.y < earthTopLimit) {
+          first.y = earthTopLimit;
+          if (first.vy < 0) first.vy *= -0.2;
+        }
+
+        const last = rod.earthBeads[rod.earthBeads.length - 1];
+        if (last.y > earthBotLimit) {
+          last.y = earthBotLimit;
+          if (last.vy > 0) last.vy *= -0.2;
+        }
+
+        // Pairwise 2D AABB overlap detection & elastic momentum transfer along the rod
+        for (let i = 0; i < rod.earthBeads.length - 1; i++) {
+          const upper = rod.earthBeads[i];
+          const lower = rod.earthBeads[i + 1];
+
+          const boxA = upper.getAABB();
+          const boxB = lower.getAABB();
+          // Expand vertical half-height slightly by minGap * 0.5 to enforce clean separation
+          boxA.y -= minGap * 0.5;
+          boxA.h += minGap;
+          boxB.y -= minGap * 0.5;
+          boxB.h += minGap;
+
+          const col = Collision2D.intersectAABB(boxA, boxB);
+          if (col.hit) {
+            const pen = col.overlapY;
+
+            // Respect dragging or bridge-locked anchors during positional correction
+            const upperPinned = upper.dragging || upper.isLockedInBridge;
+            const lowerPinned = lower.dragging || lower.isLockedInBridge;
+
+            if (upperPinned && !lowerPinned) {
+              lower.y += pen;
+            } else if (lowerPinned && !upperPinned) {
+              upper.y -= pen;
+            } else if (!upperPinned && !lowerPinned) {
+              upper.y -= pen * 0.5;
+              lower.y += pen * 0.5;
+            }
+
+            // Transfer velocity impulse on contact for tactile chain-sliding clack
+            const relVy = upper.vy - lower.vy;
+            if (relVy > 0) {
+              const transfer = relVy * 0.65;
+              if (!upperPinned) upper.vy -= transfer * 0.5;
+              if (!lowerPinned) lower.vy += transfer * 0.5;
+              if (relVy > 55) {
+                upper.impactPulse = Math.max(upper.impactPulse, 0.45);
+                lower.impactPulse = Math.max(lower.impactPulse, 0.45);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Circle-to-Box & AABB Collision Detection for Falling Stone Counterweights
+    // -------------------------------------------------------------------------
+
+    /**
+     * Evaluates 2D AABB and Circle-to-Box collisions for every falling StoneCounterweight
+     * against:
+     *   a) Active Stable Jade Bridges (Circle-to-Box against bridge medallion & lock beam)
+     *   b) Individual Beads on the target column (Circle-to-Box against each bead's circle hull)
+     *   c) The Abacus Top Stone Frame AABB (fallback if no bridge/bead intercepted it)
+     */
+    evaluateCounterweightCollisions(cw) {
+      if (cw.state !== 'FALLING') return false;
+
+      const cwBox = cw.getAABB();
+      const rod = this.rods[cw.rodIndex];
+      if (!rod) return false;
+
+      // A. Check Circle-to-Box Collision against any Active Stable Bridge spanning this column
+      for (let i = 0; i < this.bridges.length; i++) {
+        const br = this.bridges[i];
+        if (br.leftRodIndex !== cw.rodIndex && br.rightRodIndex !== cw.rodIndex) continue;
+
+        const x1 = this.rods[br.leftRodIndex].x;
+        const x2 = this.rods[br.rightRodIndex].x;
+        const midX = (x1 + x2) * 0.5;
+        const midY = (br.leftBead.y + br.rightBead.y) * 0.5;
+
+        // Circle hull covering the bridge lock medallion & energy span
+        const bridgeCircle = {
+          x: cw.rodX,
+          y: midY,
+          r: 22
+        };
+
+        const hitRes = Collision2D.intersectCircleAABB(bridgeCircle, cwBox);
+        if (hitRes.hit) {
+          this.onCounterweightHitBridge(cw, br, hitRes.contactX, hitRes.contactY);
+          return true;
+        }
+      }
+
+      // B. Check Circle-to-Box Collision against Individual Beads on the Target Rod (top to bottom)
+      for (let b = 0; b < rod.beads.length; b++) {
+        const bead = rod.beads[b];
+        const beadCircle = bead.getCircleHull();
+        const hitRes = Collision2D.intersectCircleAABB(beadCircle, cwBox);
+
+        if (hitRes.hit) {
+          if (bead.isLockedInBridge) {
+            const br = this.bridges.find((item) => item.id === bead.bridgeId);
+            this.onCounterweightHitBridge(cw, br, hitRes.contactX, hitRes.contactY);
+          } else {
+            this.onCounterweightHitBead(cw, rod, bead, hitRes.contactX, hitRes.contactY);
+          }
+          return true;
+        }
+      }
+
+      // C. Fallback AABB Collision against Top Abacus Header Frame
+      const headerBox = {
+        x: this.x,
+        y: this.y,
+        w: this.width,
+        h: this.frameThickness + this.headerHeight
+      };
+      const frameHit = Collision2D.intersectAABB(cwBox, headerBox);
+      if (frameHit.hit) {
+        this.onCounterweightHitFrame(cw, rod, cw.x, this.y);
+        return true;
+      }
+
+      return false;
+    }
+
+    /**
+     * Bridge Cushion Resolution:
+     * Spawns emerald-jade shockwave rings, deflecting sparks, and bridge recoil without losing stability.
+     */
+    onCounterweightHitBridge(cw, bridge, contactX, contactY) {
+      const rod = this.rods[cw.rodIndex];
+      rod.cushionedFlash = 1.0;
+
+      if (bridge) {
+        bridge.formationFlash = 1.0;
+        bridge.leftBead.resistFlash = 1.0;
+        bridge.rightBead.resistFlash = 1.0;
+        // Subtle elastic recoil impulse on the paired beads
+        bridge.leftBead.vy += 95;
+        bridge.rightBead.vy += 95;
+      }
+
+      cw.shatterAt(contactX, contactY, true);
+      this.spawnShockwave(contactX, contactY, '#2ee59d', 95);
+      this.spawnImpactSparks(contactX, contactY, '#9effd6', 26, -1);
+      this.spawnFloatingNotice(rod.x, contactY - 24, 'BRIDGE DEFLECTED STONE!', '#2ee59d');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: true,
+          knockedCount: 0,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    /**
+     * Direct Bead Impact Resolution:
+     * Knocks unlocked beads out of place with downward/upward physics knockback impulses,
+     * spawns fiery amber shockwave rings & impact sparks, and deals stability damage.
+     */
+    onCounterweightHitBead(cw, rod, struckBead, contactX, contactY) {
+      rod.impactFlash = 1.0;
+      let knockedCount = 0;
+
+      // Apply direct physics knockback to the struck bead and cascade down the rod
+      if (struckBead.deck === 'HEAVEN') {
+        if (struckBead.active) {
+          struckBead.disruptionShake = 1.0;
+          struckBead.setState(false, -360, true);
+          knockedCount++;
+        } else {
+          struckBead.vy += 280;
+          struckBead.impactPulse = 1.0;
+        }
+      }
+
+      // Dislodge unlocked active Earth beads with strong downward knockback impulse
+      for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
+        const eb = rod.earthBeads[b];
+        if (eb.active && !eb.isLockedInBridge) {
+          eb.disruptionShake = 1.0;
+          eb.setState(false, 380 + b * 45, true);
+          knockedCount++;
+        } else if (!eb.isLockedInBridge) {
+          eb.vy += 210 + b * 30;
+          eb.impactPulse = 0.8;
+        }
+      }
+
+      this.recalculateRod(rod, true);
+      cw.shatterAt(contactX, contactY, false);
+
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 105);
+      this.spawnImpactSparks(contactX, contactY, '#ffbe73', 30, 1);
+
+      const label =
+        knockedCount > 0
+          ? `IMPACT! ${knockedCount} BEAD${knockedCount > 1 ? 'S' : ''} KNOCKED`
+          : 'STONE IMPACT! STABILITY -12%';
+      this.spawnFloatingNotice(rod.x, contactY - 24, label, '#ff7b54');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: false,
+          knockedCount,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    /**
+     * Top Frame AABB Impact Resolution (when column beads are already at rest at bottom):
+     */
+    onCounterweightHitFrame(cw, rod, contactX, contactY) {
+      rod.impactFlash = 0.85;
+      rod.beads.forEach((b, idx) => {
+        if (!b.isLockedInBridge) {
+          b.vy += 165 + idx * 20;
+          b.impactPulse = 0.75;
+        }
+      });
+
+      cw.shatterAt(contactX, contactY, false);
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 88);
+      this.spawnImpactSparks(contactX, contactY, '#ff995e', 22, -1);
+      this.spawnFloatingNotice(rod.x, contactY + 26, 'FRAME SHOCK! STABILITY -12%', '#ff7b54');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: false,
+          knockedCount: 0,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    spawnShockwave(x, y, color, maxRadius = 90) {
+      this.shockwaves.push({
+        x,
+        y,
+        color,
+        maxRadius,
+        progress: 0
+      });
+    }
+
+    spawnImpactSparks(x, y, color, count = 24, dirBias = 0) {
+      for (let i = 0; i < count; i++) {
+        const angle =
+          dirBias < 0
+            ? -Math.PI + Math.random() * Math.PI
+            : Math.random() * Math.PI * 2;
+        const speed = 130 + Math.random() * 320;
+        this.impactSparks.push({
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - (dirBias < 0 ? 50 : 0),
+          color,
+          size: 1.5 + Math.random() * 2.2,
+          life: 1.0
+        });
+      }
     }
 
     spawnCounterweight(preferredRodIndex = null) {
@@ -1587,84 +1994,12 @@
         rodIndex,
         rodX: rod.x,
         anchorY: this.y - 104,
-        impactY: this.y + 4,
+        defaultImpactY: this.y + 4,
         crackDuration
       });
 
       this.counterweights.push(cw);
       return true;
-    }
-
-    resolveCounterweightSlam(cw) {
-      const rod = this.rods[cw.rodIndex];
-      if (!rod) return;
-
-      const hasBridgeShield = rod.beads.some((b) => b.isLockedInBridge);
-
-      if (hasBridgeShield) {
-        // Cushioned by Stable Polarity Bridge!
-        rod.cushionedFlash = 1.0;
-        rod.beads.forEach((b) => {
-          if (b.isLockedInBridge) {
-            b.resistFlash = 1.0;
-          }
-        });
-
-        cw.spawnShatterDebris(true);
-        this.spawnSnapRipple(rod.x, this.beamY, Polarity.YIN);
-        this.spawnFloatingNotice(
-          rod.x,
-          this.innerTop + 26,
-          'BRIDGE CUSHIONED IMPACT!',
-          '#2ee59d'
-        );
-
-        if (typeof this.onCounterweightImpact === 'function') {
-          this.onCounterweightImpact({
-            cushioned: true,
-            knockedCount: 0,
-            rodIndex: cw.rodIndex
-          });
-        }
-        return;
-      }
-
-      // Uncushioned Slam: forcefully knock unlocked active beads out of place & deal stability damage
-      let knockedCount = 0;
-      rod.impactFlash = 1.0;
-
-      const hb = rod.heavenBead;
-      if (hb.active) {
-        hb.disruptionShake = 1.0;
-        hb.setState(false, -310, true);
-        knockedCount++;
-      }
-
-      for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
-        const eb = rod.earthBeads[b];
-        if (eb.active) {
-          eb.disruptionShake = 1.0;
-          eb.setState(false, 310 + b * 25, true);
-          knockedCount++;
-        }
-      }
-
-      this.recalculateRod(rod, true);
-      cw.spawnShatterDebris(false);
-
-      const label =
-        knockedCount > 0
-          ? `SLAM! ${knockedCount} BEAD${knockedCount > 1 ? 'S' : ''} DISLODGED`
-          : 'STONE SLAM! STABILITY -12%';
-      this.spawnFloatingNotice(rod.x, this.innerTop + 26, label, '#ff7b54');
-
-      if (typeof this.onCounterweightImpact === 'function') {
-        this.onCounterweightImpact({
-          cushioned: false,
-          knockedCount,
-          rodIndex: cw.rodIndex
-        });
-      }
     }
 
     syncSelectionFlags() {
@@ -1906,9 +2241,12 @@
 
         const clampedY = Math.max(ds.minY, Math.min(ds.maxY, ds.startBeadY + deltaY));
         ds.bead.y = clampedY;
+        ds.bead.vy = 0;
 
+        // Apply 2D AABB chain-sliding collision immediately while dragging
         if (ds.beadIndex > 0) {
-          this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1, clampedY);
+          this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1);
+          this.solveRodBeadCollisions(this.rods[ds.rodIndex]);
         }
         return true;
       }
@@ -1928,7 +2266,7 @@
       return this.hoveredBead !== null;
     }
 
-    coupleEarthBeadDrag(rodIndex, draggedEarthIdx, draggedY) {
+    coupleEarthBeadDrag(rodIndex, draggedEarthIdx) {
       const rod = this.rods[rodIndex];
       const step = this.beadStep;
 
@@ -2011,12 +2349,16 @@
     update(dt, isLockedOut = false) {
       this.pulsePhase += dt * 2.6;
 
+      // 1. Update Bead Spring Physics & Enforce 2D AABB Chain-Sliding Collisions per Rod
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
         for (let i = 0; i < rod.beads.length; i++) {
           rod.beads[i].update(dt);
         }
+
+        // Prevent any bead overlap & enforce clean chain-sliding collisions along the rod
+        this.solveRodBeadCollisions(rod);
 
         if (rod.sumPulse > 0) {
           rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
@@ -2032,6 +2374,7 @@
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
 
+      // 2. Update Active Bridges
       for (let i = 0; i < this.bridges.length; i++) {
         const br = this.bridges[i];
         br.pulse += dt * 4.2;
@@ -2040,6 +2383,7 @@
         }
       }
 
+      // 3. Update Tactile Snap Ripples
       for (let i = this.snapRipples.length - 1; i >= 0; i--) {
         this.snapRipples[i].progress += dt * 3.8;
         if (this.snapRipples[i].progress >= 1) {
@@ -2047,6 +2391,30 @@
         }
       }
 
+      // 4. Update Impact Shockwave Rings
+      for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+        this.shockwaves[i].progress += dt * 2.6;
+        if (this.shockwaves[i].progress >= 1) {
+          this.shockwaves.splice(i, 1);
+        }
+      }
+
+      // 5. Update Impact Sparks
+      for (let i = this.impactSparks.length - 1; i >= 0; i--) {
+        const sp = this.impactSparks[i];
+        sp.prevX = sp.x;
+        sp.prevY = sp.y;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vy += 520 * dt;
+        sp.vx *= 0.96;
+        sp.life -= dt * 2.1;
+        if (sp.life <= 0) {
+          this.impactSparks.splice(i, 1);
+        }
+      }
+
+      // 6. Update Floating Notices
       for (let i = this.floatingNotices.length - 1; i >= 0; i--) {
         const n = this.floatingNotices[i];
         n.y -= 26 * dt;
@@ -2056,6 +2424,7 @@
         }
       }
 
+      // 7. Spawn & Update Cracking Stone Counterweights + Circle-to-Box/AABB Impact Detection
       if (!isLockedOut) {
         const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
         const activeCws = this.counterweights.filter(
@@ -2073,9 +2442,9 @@
 
       for (let i = this.counterweights.length - 1; i >= 0; i--) {
         const cw = this.counterweights[i];
-        const slammed = cw.update(dt);
-        if (slammed) {
-          this.resolveCounterweightSlam(cw);
+        cw.update(dt);
+        if (cw.state === 'FALLING') {
+          this.evaluateCounterweightCollisions(cw);
         }
         if (cw.isDone) {
           this.counterweights.splice(i, 1);
@@ -2141,8 +2510,55 @@
       // 12. Overhead Cracking Stone Counterweights & Telegraph Indicators
       this.renderCounterweights(ctx);
 
-      // 13. Floating Notices
+      // 13. Collision Shockwave Rings & Impact Sparks
+      this.renderShockwavesAndSparks(ctx);
+
+      // 14. Floating Notices
       this.renderFloatingNotices(ctx);
+
+      ctx.restore();
+    }
+
+    renderShockwavesAndSparks(ctx) {
+      if (this.shockwaves.length === 0 && this.impactSparks.length === 0) return;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Expanding Shockwave Rings
+      for (let i = 0; i < this.shockwaves.length; i++) {
+        const sw = this.shockwaves[i];
+        const ease = 1 - Math.pow(1 - sw.progress, 3);
+        const radius = 12 + ease * sw.maxRadius;
+        const alpha = Math.max(0, 1 - sw.progress);
+
+        ctx.strokeStyle = sw.color;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.lineWidth = 3.5 * (1 - sw.progress);
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner secondary harmonic ring
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.lineWidth = 1.5 * (1 - sw.progress);
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, radius * 0.65, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // High-velocity Impact Sparks
+      for (let i = 0; i < this.impactSparks.length; i++) {
+        const sp = this.impactSparks[i];
+        ctx.globalAlpha = Math.max(0, sp.life);
+        ctx.strokeStyle = sp.color;
+        ctx.lineWidth = sp.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sp.prevX, sp.prevY);
+        ctx.lineTo(sp.x, sp.y);
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
@@ -2353,13 +2769,11 @@
           ctx.fillRect(rod.x - 32, this.innerTop, 64, deckHeight);
         }
 
-        // Uncushioned Stone Slam Column Shockwave Flash
         if (rod.impactFlash > 0.01) {
           ctx.fillStyle = `rgba(255, 92, 56, ${(0.38 * rod.impactFlash).toFixed(3)})`;
           ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
         }
 
-        // Bridge-Cushioned Shield Wave Flash
         if (rod.cushionedFlash > 0.01) {
           ctx.fillStyle = `rgba(46, 229, 157, ${(0.35 * rod.cushionedFlash).toFixed(3)})`;
           ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
@@ -2483,7 +2897,6 @@
 
       ctx.restore();
 
-      // Inner Shadows
       ctx.save();
       ctx.beginPath();
       ctx.rect(
@@ -2889,7 +3302,6 @@
           return;
         }
 
-        // Uncushioned Counterweight Slam deals stability damage
         this.screenShake = 1.35;
         const damage = 12 + knockedCount * 4;
         this.session.integrity = Math.max(0, this.session.integrity - damage);
@@ -3396,7 +3808,6 @@
             this.checkChamberCompletion();
           }
         } else if (key === 'c' || key === 'C') {
-          // Dev/Test shortcut: spawn a counterweight on the currently selected column
           e.preventDefault();
           this.abacus.spawnCounterweight(this.abacus.selectedRodIndex);
         } else if (key === '1') {
