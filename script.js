@@ -3,7 +3,8 @@
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
  * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
  * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
- * and Ledger Lock Countdown with Psychological Horror Escalation & Stone-Slam Sequence
+ * Ledger Lock Countdown with Psychological Horror Escalation, and
+ * Cracking Stone Counterweights Hazard Mechanics
  */
 
 (function () {
@@ -311,7 +312,7 @@
         ctx.stroke();
       }
 
-      // 6. Glowing Polarity Rune & Numerical Value Inscription (flickers under high dread)
+      // 6. Glowing Polarity Rune & Numerical Value Inscription
       const runeChar = isYin ? '陰' : '陽';
       const valLabel = isYin ? `-${this.value}` : `+${this.value}`;
       const runeFlicker =
@@ -453,26 +454,498 @@
   }
 
   /**
+   * Cracking Stone Counterweight Hazard Entity
+   * - Suspended above an abacus column via a frayed rope and iron chain.
+   * - Accumulates crackProgress (0% -> 100%) with glowing magma/jade fissures.
+   * - Enters a 2.0-second WARNING telegraph state (falling stone dust particles,
+   *   violently shaking chains, and target column warning beam) before snapping and dropping.
+   * - Slams onto the column, dislodging unlocked beads and dealing stability damage unless
+   *   cushioned by a Stable Polarity Bridge.
+   */
+  class StoneCounterweight {
+    constructor({ id, rodIndex, rodX, anchorY, impactY, crackDuration }) {
+      this.id = id;
+      this.rodIndex = rodIndex;
+      this.rodX = rodX;
+      this.anchorY = anchorY; // Top suspension beam Y
+      this.suspendY = anchorY + 52;
+      this.impactY = impactY; // Top edge of target abacus column
+
+      this.x = rodX;
+      this.y = this.suspendY;
+      this.vy = 0;
+
+      this.width = 48;
+      this.height = 42;
+
+      this.crackDuration = crackDuration; // Total seconds from 0% to 100%
+      this.crackProgress = 0; // 0 to 100
+      this.warningWindow = 2.0; // 2-second warning telegraph prior to drop
+
+      // Lifecycle states: 'CRACKING' -> 'WARNING' -> 'FALLING' -> 'SHATTERING' -> 'DONE'
+      this.state = 'CRACKING';
+      this.swayPhase = Math.random() * Math.PI * 2;
+      this.dustTimer = 0;
+      this.shatterTimer = 0;
+
+      // Pre-generate procedural fissure fracture lines across the stone block
+      this.cracks = this.generateCrackPaths();
+
+      // Local particles: falling telegraph stone dust + shattered stone/ember debris
+      this.dustParticles = [];
+      this.shatterShards = [];
+      this.snappedChainLinks = Array.from({ length: 4 }, (_, i) => ({
+        x: rodX,
+        y: anchorY + 12 + i * 11,
+        vx: (Math.random() - 0.5) * 40,
+        vy: 0
+      }));
+    }
+
+    get isDone() {
+      return this.state === 'DONE';
+    }
+
+    get timeRemaining() {
+      const remainingRatio = Math.max(0, (100 - this.crackProgress) / 100);
+      return remainingRatio * this.crackDuration;
+    }
+
+    generateCrackPaths() {
+      const w = this.width;
+      const h = this.height;
+      return [
+        {
+          threshold: 10,
+          points: [
+            { x: -w * 0.15, y: -h * 0.45 },
+            { x: -w * 0.04, y: -h * 0.15 },
+            { x: -w * 0.22, y: h * 0.12 },
+            { x: -w * 0.08, y: h * 0.45 }
+          ]
+        },
+        {
+          threshold: 30,
+          points: [
+            { x: w * 0.22, y: -h * 0.42 },
+            { x: w * 0.08, y: -h * 0.05 },
+            { x: w * 0.26, y: h * 0.2 },
+            { x: w * 0.12, y: h * 0.45 }
+          ]
+        },
+        {
+          threshold: 55,
+          points: [
+            { x: -w * 0.45, y: -h * 0.05 },
+            { x: -w * 0.04, y: -h * 0.15 },
+            { x: w * 0.08, y: -h * 0.05 },
+            { x: w * 0.45, y: h * 0.06 }
+          ]
+        },
+        {
+          threshold: 75,
+          points: [
+            { x: -w * 0.22, y: h * 0.12 },
+            { x: 0, y: h * 0.24 },
+            { x: w * 0.26, y: h * 0.2 }
+          ]
+        }
+      ];
+    }
+
+    spawnDustParticle(isWarningBurst = false) {
+      this.dustParticles.push({
+        x: this.x + (Math.random() - 0.5) * (this.width * 0.85),
+        y: this.y + this.height * 0.45,
+        vx: (Math.random() - 0.5) * (isWarningBurst ? 26 : 12),
+        vy: isWarningBurst ? 55 + Math.random() * 65 : 28 + Math.random() * 35,
+        size: isWarningBurst ? 1.8 + Math.random() * 2.2 : 1.2 + Math.random() * 1.4,
+        alpha: isWarningBurst ? 0.85 : 0.5,
+        life: 1.0
+      });
+    }
+
+    spawnShatterDebris(cushioned = false) {
+      const shardCount = 22;
+      for (let i = 0; i < shardCount; i++) {
+        const angle = -Math.PI + Math.random() * Math.PI;
+        const speed = 90 + Math.random() * 240;
+        this.shatterShards.push({
+          x: this.x + (Math.random() - 0.5) * 32,
+          y: this.impactY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 60,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 14,
+          size: 3 + Math.random() * 5.5,
+          isGlowing: i % 2 === 0,
+          cushioned,
+          life: 1.0
+        });
+      }
+    }
+
+    update(dt) {
+      // Update falling dust particles
+      for (let i = this.dustParticles.length - 1; i >= 0; i--) {
+        const d = this.dustParticles[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.vy += 90 * dt;
+        d.life -= dt * 1.35;
+        if (d.life <= 0) {
+          this.dustParticles.splice(i, 1);
+        }
+      }
+
+      // Update shattered stone fragments
+      for (let i = this.shatterShards.length - 1; i >= 0; i--) {
+        const s = this.shatterShards[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vy += 680 * dt;
+        s.rot += s.vRot * dt;
+        s.life -= dt * 1.4;
+        if (s.life <= 0) {
+          this.shatterShards.splice(i, 1);
+        }
+      }
+
+      if (this.state === 'CRACKING' || this.state === 'WARNING') {
+        const ratePerSec = 100 / this.crackDuration;
+        this.crackProgress = Math.min(100, this.crackProgress + ratePerSec * dt);
+        this.swayPhase += dt * (this.state === 'WARNING' ? 28.0 : 4.5);
+
+        const rem = this.timeRemaining;
+        if (rem <= this.warningWindow && this.state === 'CRACKING') {
+          this.state = 'WARNING';
+        }
+
+        if (this.state === 'WARNING') {
+          // 2-Second Warning Telegraph: rapid chain shaking & continuous falling stone dust
+          const urgency = 1 - rem / this.warningWindow; // 0 -> 1 over the final 2 seconds
+          const shakeAmp = 2.0 + urgency * 4.5;
+          this.x = this.rodX + Math.sin(this.swayPhase) * shakeAmp;
+          this.y = this.suspendY + Math.cos(this.swayPhase * 1.7) * (1.0 + urgency * 2.0);
+
+          this.dustTimer -= dt;
+          if (this.dustTimer <= 0) {
+            this.dustTimer = Math.max(0.025, 0.085 - urgency * 0.055);
+            this.spawnDustParticle(true);
+          }
+        } else {
+          // Gradual cracking sway & sparse dust flakes
+          this.x = this.rodX + Math.sin(this.swayPhase) * (1.2 + (this.crackProgress / 100) * 1.4);
+          this.y = this.suspendY;
+
+          if (this.crackProgress > 35) {
+            this.dustTimer -= dt;
+            if (this.dustTimer <= 0) {
+              this.dustTimer = 0.25 - (this.crackProgress / 100) * 0.14;
+              this.spawnDustParticle(false);
+            }
+          }
+        }
+
+        // Rope/Chain snaps at 100% crackProgress
+        if (this.crackProgress >= 100) {
+          this.state = 'FALLING';
+          this.x = this.rodX;
+          this.vy = 140;
+        }
+        return false;
+      }
+
+      if (this.state === 'FALLING') {
+        this.vy += 1850 * dt;
+        this.y += this.vy * dt;
+
+        if (Math.random() < 0.75) {
+          this.spawnDustParticle(true);
+        }
+
+        if (this.y >= this.impactY) {
+          this.y = this.impactY;
+          this.state = 'SHATTERING';
+          this.shatterTimer = 0.85;
+          return true; // Signal column impact!
+        }
+        return false;
+      }
+
+      if (this.state === 'SHATTERING') {
+        this.shatterTimer -= dt;
+        this.snappedChainLinks.forEach((lnk, idx) => {
+          lnk.x += (this.rodX - lnk.x) * Math.min(1, dt * 6);
+          lnk.y = this.anchorY + 12 + idx * 11;
+        });
+
+        if (this.shatterTimer <= 0 && this.shatterShards.length === 0) {
+          this.state = 'DONE';
+        }
+      }
+
+      return false;
+    }
+
+    render(ctx) {
+      ctx.save();
+
+      // 1. Target Column Warning Beacon Beam during 2.0s Telegraph & Fall
+      if (this.state === 'WARNING' || this.state === 'FALLING') {
+        const rem = this.timeRemaining;
+        const urgency = this.state === 'FALLING' ? 1 : 1 - rem / this.warningWindow;
+        const flash = 0.55 + 0.45 * Math.sin(this.swayPhase * 1.4);
+
+        const beamGrad = ctx.createLinearGradient(0, this.y, 0, this.impactY + 120);
+        beamGrad.addColorStop(0.0, `rgba(255, 92, 56, ${(0.28 * urgency * flash).toFixed(3)})`);
+        beamGrad.addColorStop(0.6, `rgba(217, 56, 41, ${(0.16 * urgency * flash).toFixed(3)})`);
+        beamGrad.addColorStop(1.0, 'rgba(217, 56, 41, 0)');
+
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(this.rodX - 24, this.y, 48, this.impactY + 120 - this.y);
+
+        // Pulsing Warning Chevron right above Target Column Header
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 115, 75, ${(0.75 + 0.25 * flash).toFixed(3)})`;
+        ctx.shadowColor = 'rgba(255, 80, 45, 0.9)';
+        ctx.shadowBlur = 10;
+        const wy = this.impactY - 12 + Math.sin(this.swayPhase) * 3;
+        ctx.beginPath();
+        ctx.moveTo(this.rodX - 10, wy - 7);
+        ctx.lineTo(this.rodX + 10, wy - 7);
+        ctx.lineTo(this.rodX, wy + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 2. Ceiling Iron Ring Anchor
+      ctx.fillStyle = '#1f2b27';
+      ctx.strokeStyle = '#c8a962';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.rodX, this.anchorY + 6, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3. Frayed Rope & Shaking Iron Chain Suspension
+      if (this.state === 'CRACKING' || this.state === 'WARNING') {
+        this.renderFrayedChain(ctx);
+      } else if (this.state === 'SHATTERING') {
+        this.renderSnappedChain(ctx);
+      }
+
+      // 4. Falling Stone Dust Particles
+      for (let i = 0; i < this.dustParticles.length; i++) {
+        const d = this.dustParticles[i];
+        ctx.fillStyle = `rgba(185, 195, 180, ${(d.alpha * d.life).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 5. Carved Stone Counterweight Block
+      if (this.state === 'CRACKING' || this.state === 'WARNING' || this.state === 'FALLING') {
+        this.renderStoneBlock(ctx);
+      }
+
+      // 6. Shattered Stone & Glowing Magma/Jade Shards on Impact
+      for (let i = 0; i < this.shatterShards.length; i++) {
+        const s = this.shatterShards[i];
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.rot);
+        ctx.globalAlpha = Math.max(0, s.life);
+
+        if (s.isGlowing) {
+          ctx.fillStyle = s.cushioned ? '#2ee59d' : '#ff7b39';
+          ctx.shadowColor = s.cushioned ? 'rgba(46, 229, 157, 0.9)' : 'rgba(255, 100, 45, 0.9)';
+          ctx.shadowBlur = 8;
+        } else {
+          ctx.fillStyle = '#1b2924';
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(-s.size, -s.size * 0.6);
+        ctx.lineTo(s.size * 0.8, -s.size * 0.8);
+        ctx.lineTo(s.size, s.size * 0.7);
+        ctx.lineTo(-s.size * 0.5, s.size * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    renderFrayedChain(ctx) {
+      const topX = this.rodX;
+      const topY = this.anchorY + 10;
+      const botX = this.x;
+      const botY = this.y - this.height * 0.5;
+      const pct = this.crackProgress / 100;
+
+      ctx.save();
+
+      // Frayed Hemp Cord Core
+      ctx.strokeStyle = this.state === 'WARNING' ? '#d96b43' : '#7a6845';
+      ctx.lineWidth = Math.max(1.2, 3.2 - pct * 1.8);
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(botX, botY);
+      ctx.stroke();
+
+      // Fraying Stray Rope Fibers
+      const fiberCount = Math.floor(2 + pct * 6);
+      ctx.strokeStyle = '#a89264';
+      ctx.lineWidth = 1;
+      for (let f = 0; f < fiberCount; f++) {
+        const t = 0.2 + (f / Math.max(1, fiberCount)) * 0.65;
+        const fx = topX + (botX - topX) * t;
+        const fy = topY + (botY - topY) * t;
+        const dir = f % 2 === 0 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + dir * (5 + pct * 7), fy + 5);
+        ctx.stroke();
+      }
+
+      // Interlocking Iron Chain Links
+      const links = 5;
+      for (let i = 0; i < links; i++) {
+        const t = (i + 0.5) / links;
+        const lx = topX + (botX - topX) * t;
+        const ly = topY + (botY - topY) * t;
+
+        ctx.strokeStyle = this.state === 'WARNING' ? '#ff9966' : '#587067';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (i % 2 === 0) {
+          ctx.ellipse(lx, ly, 3.2, 6.5, 0, 0, Math.PI * 2);
+        } else {
+          ctx.moveTo(lx, ly - 5.5);
+          ctx.lineTo(lx, ly + 5.5);
+        }
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    renderSnappedChain(ctx) {
+      ctx.save();
+      ctx.strokeStyle = '#587067';
+      ctx.lineWidth = 2;
+      this.snappedChainLinks.forEach((lnk, i) => {
+        ctx.beginPath();
+        ctx.ellipse(lnk.x, lnk.y, 3, 5.5, (i % 2 === 0 ? 1 : -1) * 0.2, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    renderStoneBlock(ctx) {
+      const w = this.width;
+      const h = this.height;
+      const left = this.x - w / 2;
+      const top = this.y - h / 2;
+      const pct = this.crackProgress / 100;
+      const isWarning = this.state === 'WARNING';
+
+      ctx.save();
+
+      // 1. Stone Drop Shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillRect(left + 3, top + 5, w, h);
+
+      // 2. Chiseled Trapezoidal Imperial Stone Counterweight Body
+      const stoneGrad = ctx.createLinearGradient(left, top, left + w, top + h);
+      stoneGrad.addColorStop(0.0, '#23332d');
+      stoneGrad.addColorStop(0.5, '#15211d');
+      stoneGrad.addColorStop(1.0, '#0b120f');
+      ctx.fillStyle = stoneGrad;
+
+      ctx.beginPath();
+      ctx.moveTo(left + 5, top);
+      ctx.lineTo(left + w - 5, top);
+      ctx.lineTo(left + w, top + h);
+      ctx.lineTo(left, top + h);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. Iron Binding Cap & Base Rim
+      ctx.fillStyle = '#3a4a44';
+      ctx.fillRect(left + 4, top, w - 8, 5);
+      ctx.fillRect(left, top + h - 5, w, 5);
+
+      ctx.strokeStyle = isWarning ? '#ff7b54' : '#4a665b';
+      ctx.lineWidth = isWarning ? 1.8 : 1.2;
+      ctx.stroke();
+
+      // 4. Glowing Fissure Cracks (Intensity scales 0% -> 100% crackProgress)
+      if (pct > 0.05) {
+        const pulse = 0.75 + 0.25 * Math.sin(this.swayPhase * (isWarning ? 1.8 : 0.8));
+        const glowAlpha = Math.min(1, pct * 1.15) * pulse;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.shadowColor = isWarning
+          ? 'rgba(255, 70, 35, 0.95)'
+          : 'rgba(255, 135, 50, 0.85)';
+        ctx.shadowBlur = 4 + pct * 12;
+
+        this.cracks.forEach((crack) => {
+          if (this.crackProgress < crack.threshold) return;
+          const localStrength = Math.min(1, (this.crackProgress - crack.threshold) / 35);
+
+          ctx.strokeStyle = isWarning
+            ? `rgba(255, 210, 160, ${(glowAlpha * localStrength).toFixed(3)})`
+            : `rgba(255, 118, 56, ${(glowAlpha * localStrength).toFixed(3)})`;
+          ctx.lineWidth = 1.1 + localStrength * 1.4;
+
+          ctx.beginPath();
+          crack.points.forEach((pt, idx) => {
+            const px = this.x + pt.x;
+            const py = this.y + pt.y;
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      // 5. Engraved Weight Rune ('鎮' = Suppress/Weight) & Crack % Readout
+      ctx.font = '700 13px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isWarning ? '#ffaa88' : 'rgba(200, 169, 98, 0.75)';
+      ctx.fillText('鎮', this.x, this.y - 3);
+
+      ctx.font = '700 9px monospace';
+      ctx.fillStyle = isWarning ? '#ffffff' : 'rgba(180, 205, 195, 0.8)';
+      ctx.fillText(`${Math.floor(this.crackProgress)}%`, this.x, this.y + 11);
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Ledger Lock Scroll & Stone Seal Countdown System
-   * - Renders an ornate ancient parchment scroll and carved obsidian-jade stone seal at the top
-   *   of the viewport that physically rolls shut as time runs out.
-   * - Escalates psychological horror feedback below 40% remaining time (heartbeat pulse,
-   *   crimson/shadow edge vignette, rune flickering, and camera micro-shakes).
-   * - Executes a dramatic stone-slam closure sequence when time expires before transitioning
-   *   to GAME_OVER.
    */
   class LedgerLockSystem {
     constructor() {
       this.maxDuration = 60.0;
       this.remaining = 60.0;
-      this.horrorIntensity = 0; // 0 when > 40%, ramps smoothly 0..1 from 40% -> 0%
+      this.horrorIntensity = 0;
       this.heartbeatPhase = 0;
-      this.heartbeatPulse = 0;  // Sharp double-thump impulse [0..1]
+      this.heartbeatPulse = 0;
       this.runeFlickerAlpha = 1;
       this.microShakeX = 0;
       this.microShakeY = 0;
 
-      // Stone-Slam Failure Sequence State
       this.isSlamming = false;
       this.slamProgress = 0;
       this.slamImpactTriggered = false;
@@ -509,9 +982,7 @@
     }
 
     update(dt) {
-      // 1. Dramatic Stone-Slam Sequence when Ledger Locks on Failure
       if (this.isSlamming) {
-        // Fast accelerating drop (0..0.38s), heavy stone impact shudder, then hold before GAME_OVER
         this.slamProgress += dt * 1.15;
 
         if (this.slamProgress >= 0.36 && !this.slamImpactTriggered) {
@@ -530,11 +1001,9 @@
         return;
       }
 
-      // 2. Countdown Progression
       this.remaining = Math.max(0, this.remaining - dt);
       const r = this.ratio;
 
-      // 3. Psychological Horror Escalation below 40% threshold
       if (r < 0.4) {
         this.horrorIntensity = Math.min(1, (0.4 - r) / 0.4);
       } else {
@@ -542,16 +1011,13 @@
       }
 
       if (this.horrorIntensity > 0) {
-        // Accelerating Heartbeat Tempo (from ~72 BPM up to ~155 BPM)
         const beatHz = 1.2 + this.horrorIntensity * 1.4;
         this.heartbeatPhase = (this.heartbeatPhase + dt * beatHz) % 1.0;
 
-        // Realistic Double-Thump Cardiac Waveform (Lub-Dub)
         const lub = Math.exp(-Math.pow((this.heartbeatPhase - 0.12) / 0.045, 2));
         const dub = 0.68 * Math.exp(-Math.pow((this.heartbeatPhase - 0.28) / 0.045, 2));
         this.heartbeatPulse = Math.max(lub, dub) * this.horrorIntensity;
 
-        // Erratic Eerie Rune Flickering
         const flickerNoise =
           Math.sin(this.heartbeatPhase * 47.0) * Math.cos(this.remaining * 31.0);
         if (flickerNoise > 0.68 - this.horrorIntensity * 0.35) {
@@ -560,7 +1026,6 @@
           this.runeFlickerAlpha = 1.0 - this.horrorIntensity * 0.15;
         }
 
-        // Faint Camera Micro-Shakes (amplified on each heartbeat thump)
         const shakeMag = (0.45 + this.horrorIntensity * 1.65) * (0.35 + this.heartbeatPulse * 1.4);
         this.microShakeX = (Math.random() - 0.5) * 2 * shakeMag;
         this.microShakeY = (Math.random() - 0.5) * 2 * shakeMag;
@@ -571,20 +1036,16 @@
         this.microShakeY = 0;
       }
 
-      // 4. Trigger Stone-Slam Lockout at 0.0s
       if (this.remaining <= 0 && !this.isSlamming) {
         this.beginStoneSlam();
       }
     }
 
-    /**
-     * Renders the Ancient Scroll & Carved Stone Seal Ledger Timer Bar above the Abacus.
-     */
     renderScrollBar(ctx, abacusY) {
       const trackWidth = 640;
-      const trackHeight = 26;
+      const trackHeight = 22;
       const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
-      const trackY = abacusY - 46;
+      const trackY = abacusY - 122;
 
       const r = this.ratio;
       const dread = this.horrorIntensity;
@@ -592,14 +1053,12 @@
 
       ctx.save();
 
-      // Subtle Heartbeat Scale Pulse when under 40%
       if (dread > 0) {
         ctx.translate(LOGICAL_WIDTH / 2, trackY + trackHeight / 2);
         ctx.scale(pulseScale, pulseScale);
         ctx.translate(-LOGICAL_WIDTH / 2, -(trackY + trackHeight / 2));
       }
 
-      // 1. Recessed Obsidian Stone Scroll Trough
       ctx.fillStyle = '#070c0a';
       ctx.fillRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
 
@@ -610,7 +1069,6 @@
       ctx.lineWidth = 1.5;
       ctx.strokeRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
 
-      // 2. Unrolled Ancient Parchment / Jade Scroll Strip (shrinks from right as scroll rolls shut)
       const openWidth = Math.max(0, trackWidth * r);
       if (openWidth > 0) {
         const scrollGrad = ctx.createLinearGradient(trackX, trackY, trackX + openWidth, trackY);
@@ -626,7 +1084,6 @@
         ctx.fillStyle = scrollGrad;
         ctx.fillRect(trackX, trackY, openWidth, trackHeight);
 
-        // Etched Imperial Ledger Tally Marks & Flickering Runes along the Scroll
         ctx.save();
         ctx.beginPath();
         ctx.rect(trackX, trackY, openWidth, trackHeight);
@@ -643,7 +1100,7 @@
           ctx.stroke();
         }
 
-        ctx.font = '700 12px serif';
+        ctx.font = '700 11px serif';
         ctx.fillStyle = dread > 0 ? 'rgba(255, 210, 195, 0.45)' : 'rgba(200, 255, 230, 0.35)';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -652,7 +1109,6 @@
         ctx.restore();
       }
 
-      // 3. Closed Obsidian-Stone Seal Shadow on the Rolled-Shut Right Side
       const closedX = trackX + openWidth;
       const closedW = trackWidth - openWidth;
       if (closedW > 0) {
@@ -660,14 +1116,11 @@
         ctx.fillRect(closedX, trackY, closedW, trackHeight);
       }
 
-      // 4. Left Anchor Jade Roller Finial
-      this.drawScrollRoller(ctx, trackX - 8, trackY - 5, 12, trackHeight + 10, false, dread);
+      this.drawScrollRoller(ctx, trackX - 8, trackY - 4, 12, trackHeight + 8, false, dread);
 
-      // 5. Moving Stone Seal Roller Clasp (slides left as the scroll closes)
       const rollerX = trackX + openWidth - 6;
-      this.drawScrollRoller(ctx, rollerX, trackY - 6, 14, trackHeight + 12, true, dread);
+      this.drawScrollRoller(ctx, rollerX, trackY - 5, 14, trackHeight + 10, true, dread);
 
-      // 6. Crisp Ledger Lock Countdown Readout
       ctx.save();
       ctx.globalAlpha = dread > 0 ? Math.max(0.55, this.runeFlickerAlpha) : 1.0;
       ctx.font = '700 11px monospace';
@@ -681,7 +1134,7 @@
         dread > 0
           ? `⚠ LEDGER SEAL CLOSING: ${this.remaining.toFixed(1)}s ⚠`
           : `IMPERIAL LEDGER SEAL  •  ${this.remaining.toFixed(1)}s`;
-      ctx.fillText(statusText, LOGICAL_WIDTH / 2, trackY - 12);
+      ctx.fillText(statusText, LOGICAL_WIDTH / 2, trackY - 11);
       ctx.restore();
 
       ctx.restore();
@@ -702,12 +1155,11 @@
       ctx.strokeRect(x, y, w, h);
 
       if (isSealClasp) {
-        // Glowing Cinnabar/Jade Wax Seal Emblem ('封' = Seal/Lock)
         const midX = x + w * 0.5;
         const midY = y + h * 0.5;
         ctx.fillStyle = dread > 0 ? '#b82525' : '#145940';
         ctx.beginPath();
-        ctx.arc(midX, midY, 8.5, 0, Math.PI * 2);
+        ctx.arc(midX, midY, 8, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.strokeStyle = dread > 0 ? '#ff9c8a' : '#2ee59d';
@@ -724,12 +1176,6 @@
       ctx.restore();
     }
 
-    /**
-     * Renders psychological horror escalation overlays when timer < 40%:
-     * - Crimson & creeping shadow screen-edge vignettes
-     * - Heartbeat pulse flash waves
-     * - Eerie flickering edge rune wards
-     */
     renderHorrorAtmosphere(ctx) {
       if (this.horrorIntensity <= 0 && !this.isSlamming) return;
 
@@ -738,7 +1184,6 @@
 
       ctx.save();
 
-      // 1. Creeping Abyssal Shadow & Crimson Edge Vignette
       const innerRadius = LOGICAL_WIDTH * (0.36 - dread * 0.14 - pulse * 0.04);
       const outerRadius = LOGICAL_WIDTH * 0.72;
 
@@ -762,7 +1207,6 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-      // 2. Eerie Flickering Cursed Seal Runes Along Left & Right Screen Margins
       const runeAlpha = (dread * 0.42 * this.runeFlickerAlpha + pulse * 0.2).toFixed(3);
       ctx.font = '700 26px serif';
       ctx.textAlign = 'center';
@@ -783,14 +1227,9 @@
       ctx.restore();
     }
 
-    /**
-     * Renders two massive carved obsidian-jade monolith slabs slamming shut from top and bottom
-     * when the Ledger locks before all columns match their target sums.
-     */
     renderStoneSlamOverlay(ctx) {
       if (!this.isSlamming) return;
 
-      // Fast cubic-in drop from 0..0.36, then locked shut with slight rebound settle
       const dropPhase = Math.min(1, this.slamProgress / 0.36);
       const easedDrop = Math.pow(dropPhase, 3);
       const halfHeight = LOGICAL_HEIGHT / 2;
@@ -801,7 +1240,6 @@
 
       ctx.save();
 
-      // Top Monolith Slab
       const topGrad = ctx.createLinearGradient(0, topSlabBottom - halfHeight, 0, topSlabBottom);
       topGrad.addColorStop(0.0, '#050807');
       topGrad.addColorStop(0.85, '#0d1714');
@@ -809,7 +1247,6 @@
       ctx.fillStyle = topGrad;
       ctx.fillRect(0, topSlabBottom - halfHeight, LOGICAL_WIDTH, halfHeight);
 
-      // Bottom Monolith Slab
       const botGrad = ctx.createLinearGradient(0, bottomSlabTop, 0, bottomSlabTop + halfHeight);
       botGrad.addColorStop(0.0, '#182b24');
       botGrad.addColorStop(0.15, '#0d1714');
@@ -817,12 +1254,10 @@
       ctx.fillStyle = botGrad;
       ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, halfHeight);
 
-      // Chiseled Gold & Crimson Seam Edges
       ctx.fillStyle = '#c8a962';
       ctx.fillRect(0, topSlabBottom - 5, LOGICAL_WIDTH, 5);
       ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, 5);
 
-      // Impact Flash & Imperial '封印' (SEALED) Stamp upon Collision
       if (this.slamImpactTriggered) {
         const postImpact = Math.min(1, (this.slamProgress - 0.36) / 0.64);
         const flashAlpha = Math.max(0, 1 - postImpact * 2.5);
@@ -832,7 +1267,6 @@
           ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
         }
 
-        // Central Crimson-Gold Seal Medallion
         const cx = LOGICAL_WIDTH / 2;
         const cy = LOGICAL_HEIGHT / 2;
 
@@ -871,28 +1305,28 @@
     constructor(options = {}) {
       this.columns = options.columns || 9;
       this.width = options.width || 920;
-      this.height = options.height || 485;
+      this.height = options.height || 455;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 42;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 78;
 
       // Internal Structural Geometry
-      this.frameThickness = 24;
-      this.headerHeight = 50;
-      this.footerHeight = 44;
+      this.frameThickness = 22;
+      this.headerHeight = 48;
+      this.footerHeight = 42;
       this.beamThickness = 14;
 
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 102;
+      this.beamY = this.innerTop + 96;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
       // Bead Dimensions
       this.beadRx = 27;
-      this.beadRy = 13.5;
-      this.beadStep = 32;
+      this.beadRy = 13;
+      this.beadStep = 30;
 
       // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
@@ -910,7 +1344,12 @@
       this.bridges = [];
       this.floatingNotices = [];
       this.onBridgeFormed = null;
-      this.onDisruptionResult = null;
+      this.onCounterweightImpact = null;
+
+      // Cracking Stone Counterweights Hazard Management
+      this.counterweights = [];
+      this.spawnTimer = 3.0;
+      this.currentLevel = 1;
 
       this.initRods();
       this.syncSelectionFlags();
@@ -929,6 +1368,8 @@
           isMatched: false,
           matchGlow: 0,
           sumPulse: 0,
+          impactFlash: 0,
+          cushionedFlash: 0,
           beads: []
         };
 
@@ -971,14 +1412,14 @@
     }
 
     getHeavenRestY(active) {
-      const topLimit = this.innerTop + this.beadRy + 11;
-      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 5;
+      const topLimit = this.innerTop + this.beadRy + 10;
+      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 4;
       return active ? beamLimit : topLimit;
     }
 
     getEarthRestY(beadIndex, active) {
-      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 6;
-      const bottomLimit = this.innerBottom - this.beadRy - 11;
+      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 5;
+      const bottomLimit = this.innerBottom - this.beadRy - 10;
       if (active) {
         return beamLimit + beadIndex * this.beadStep;
       }
@@ -1030,13 +1471,17 @@
     }
 
     loadChamberCipher(level = 1) {
+      this.currentLevel = level;
       const rand = createSeededRandom(9000 + level * 137);
       this.dragState = null;
       this.snapRipples = [];
       this.bridges = [];
       this.floatingNotices = [];
+      this.counterweights = [];
 
       this.rods.forEach((rod, cIdx) => {
+        rod.impactFlash = 0;
+        rod.cushionedFlash = 0;
         const preferYang = cIdx % 2 === 0;
         rod.heavenBead.polarity =
           rand() < 0.72
@@ -1109,6 +1554,117 @@
       this.selectedRodIndex = Math.floor(this.columns / 2);
       this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
+
+      // Spawn initial Cracking Stone Counterweights
+      this.spawnCounterweight(Math.floor(rand() * this.columns));
+      if (level >= 2) {
+        this.spawnCounterweight((this.counterweights[0].rodIndex + 4) % this.columns);
+      }
+      this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+    }
+
+    spawnCounterweight(preferredRodIndex = null) {
+      const occupied = new Set(
+        this.counterweights.filter((cw) => !cw.isDone).map((cw) => cw.rodIndex)
+      );
+
+      let rodIndex = preferredRodIndex;
+      if (rodIndex === null || occupied.has(rodIndex)) {
+        const candidates = [];
+        for (let c = 0; c < this.columns; c++) {
+          if (!occupied.has(c)) candidates.push(c);
+        }
+        if (candidates.length === 0) return false;
+        rodIndex = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+
+      const rod = this.rods[rodIndex];
+      const baseDuration = Math.max(7.5, 12.0 - this.currentLevel * 0.75);
+      const crackDuration = baseDuration + (Math.random() - 0.5) * 2.0;
+
+      const cw = new StoneCounterweight({
+        id: `CW_${Date.now()}_${rodIndex}`,
+        rodIndex,
+        rodX: rod.x,
+        anchorY: this.y - 104,
+        impactY: this.y + 4,
+        crackDuration
+      });
+
+      this.counterweights.push(cw);
+      return true;
+    }
+
+    resolveCounterweightSlam(cw) {
+      const rod = this.rods[cw.rodIndex];
+      if (!rod) return;
+
+      const hasBridgeShield = rod.beads.some((b) => b.isLockedInBridge);
+
+      if (hasBridgeShield) {
+        // Cushioned by Stable Polarity Bridge!
+        rod.cushionedFlash = 1.0;
+        rod.beads.forEach((b) => {
+          if (b.isLockedInBridge) {
+            b.resistFlash = 1.0;
+          }
+        });
+
+        cw.spawnShatterDebris(true);
+        this.spawnSnapRipple(rod.x, this.beamY, Polarity.YIN);
+        this.spawnFloatingNotice(
+          rod.x,
+          this.innerTop + 26,
+          'BRIDGE CUSHIONED IMPACT!',
+          '#2ee59d'
+        );
+
+        if (typeof this.onCounterweightImpact === 'function') {
+          this.onCounterweightImpact({
+            cushioned: true,
+            knockedCount: 0,
+            rodIndex: cw.rodIndex
+          });
+        }
+        return;
+      }
+
+      // Uncushioned Slam: forcefully knock unlocked active beads out of place & deal stability damage
+      let knockedCount = 0;
+      rod.impactFlash = 1.0;
+
+      const hb = rod.heavenBead;
+      if (hb.active) {
+        hb.disruptionShake = 1.0;
+        hb.setState(false, -310, true);
+        knockedCount++;
+      }
+
+      for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
+        const eb = rod.earthBeads[b];
+        if (eb.active) {
+          eb.disruptionShake = 1.0;
+          eb.setState(false, 310 + b * 25, true);
+          knockedCount++;
+        }
+      }
+
+      this.recalculateRod(rod, true);
+      cw.spawnShatterDebris(false);
+
+      const label =
+        knockedCount > 0
+          ? `SLAM! ${knockedCount} BEAD${knockedCount > 1 ? 'S' : ''} DISLODGED`
+          : 'STONE SLAM! STABILITY -12%';
+      this.spawnFloatingNotice(rod.x, this.innerTop + 26, label, '#ff7b54');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: false,
+          knockedCount,
+          rodIndex: cw.rodIndex
+        });
+      }
     }
 
     syncSelectionFlags() {
@@ -1209,73 +1765,6 @@
       }
 
       return newlyFormedCount;
-    }
-
-    triggerVoidDisruption() {
-      let disruptedCount = 0;
-      let resistedCount = 0;
-
-      this.rods.forEach((rod) => {
-        const hb = rod.heavenBead;
-        if (hb.active) {
-          if (hb.isLockedInBridge) {
-            hb.resistFlash = 1.0;
-            resistedCount++;
-          } else {
-            hb.disruptionShake = 1.0;
-            hb.setState(false, -240, true);
-            disruptedCount++;
-          }
-        }
-
-        for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
-          const eb = rod.earthBeads[b];
-          if (eb.active) {
-            if (eb.isLockedInBridge) {
-              eb.resistFlash = 1.0;
-              resistedCount++;
-            } else {
-              const supportedByLockedBelow = rod.earthBeads
-                .slice(b + 1)
-                .some((lower) => lower.isLockedInBridge);
-              if (supportedByLockedBelow) {
-                eb.resistFlash = 0.8;
-                resistedCount++;
-              } else {
-                eb.disruptionShake = 1.0;
-                eb.setState(false, 240, true);
-                disruptedCount++;
-              }
-            }
-          }
-        }
-
-        this.recalculateRod(rod, true);
-      });
-
-      if (resistedCount > 0) {
-        this.spawnFloatingNotice(
-          LOGICAL_WIDTH / 2,
-          this.innerTop + 26,
-          `BRIDGE SHIELDED ${resistedCount} BEAD${resistedCount > 1 ? 'S' : ''}!`,
-          '#2ee59d'
-        );
-      }
-
-      if (disruptedCount > 0) {
-        this.spawnFloatingNotice(
-          LOGICAL_WIDTH / 2,
-          this.innerBottom - 26,
-          `VOID TREMOR DISLODGED ${disruptedCount} UNPAIRED BEAD${disruptedCount > 1 ? 'S' : ''}!`,
-          '#ff7b54'
-        );
-      }
-
-      if (typeof this.onDisruptionResult === 'function') {
-        this.onDisruptionResult({ disruptedCount, resistedCount });
-      }
-
-      return { disruptedCount, resistedCount };
     }
 
     toggleBead(rodIndex, beadIndex) {
@@ -1519,7 +2008,7 @@
       return true;
     }
 
-    update(dt) {
+    update(dt, isLockedOut = false) {
       this.pulsePhase += dt * 2.6;
 
       for (let c = 0; c < this.rods.length; c++) {
@@ -1531,6 +2020,12 @@
 
         if (rod.sumPulse > 0) {
           rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
+        }
+        if (rod.impactFlash > 0) {
+          rod.impactFlash = Math.max(0, rod.impactFlash - dt * 2.2);
+        }
+        if (rod.cushionedFlash > 0) {
+          rod.cushionedFlash = Math.max(0, rod.cushionedFlash - dt * 2.2);
         }
 
         const targetGlow = rod.isMatched ? 1 : 0;
@@ -1558,6 +2053,32 @@
         n.life -= dt * 0.85;
         if (n.life <= 0) {
           this.floatingNotices.splice(i, 1);
+        }
+      }
+
+      if (!isLockedOut) {
+        const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
+        const activeCws = this.counterweights.filter(
+          (cw) => cw.state === 'CRACKING' || cw.state === 'WARNING' || cw.state === 'FALLING'
+        );
+
+        if (activeCws.length < maxConcurrent) {
+          this.spawnTimer -= dt;
+          if (this.spawnTimer <= 0) {
+            this.spawnCounterweight();
+            this.spawnTimer = Math.max(4.0, 8.0 - this.currentLevel * 0.65);
+          }
+        }
+      }
+
+      for (let i = this.counterweights.length - 1; i >= 0; i--) {
+        const cw = this.counterweights[i];
+        const slammed = cw.update(dt);
+        if (slammed) {
+          this.resolveCounterweightSlam(cw);
+        }
+        if (cw.isDone) {
+          this.counterweights.splice(i, 1);
         }
       }
     }
@@ -1590,7 +2111,7 @@
 
       this.renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha);
 
-      // 3. Per-Column Resonance Aura & Vertical Rods
+      // 3. Per-Column Resonance Aura, Counterweight Impact Flash & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
 
       // 4. Discrete Slot Magnetic Snap Guides during Drag
@@ -1617,10 +2138,33 @@
       // 11. Interactive Yin/Yang Bead Entities
       this.renderAllBeads(ctx, horrorLevel);
 
-      // 12. Floating Notices
+      // 12. Overhead Cracking Stone Counterweights & Telegraph Indicators
+      this.renderCounterweights(ctx);
+
+      // 13. Floating Notices
       this.renderFloatingNotices(ctx);
 
       ctx.restore();
+    }
+
+    renderCounterweights(ctx) {
+      if (this.counterweights.length === 0) return;
+
+      const beamY = this.y - 104;
+      const beamLeft = this.innerLeft + 18;
+      const beamRight = this.innerRight - 18;
+
+      ctx.save();
+      ctx.fillStyle = '#111c18';
+      ctx.strokeStyle = '#5c4922';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(beamLeft, beamY - 4, beamRight - beamLeft, 8);
+      ctx.strokeRect(beamLeft, beamY - 4, beamRight - beamLeft, 8);
+      ctx.restore();
+
+      for (let i = 0; i < this.counterweights.length; i++) {
+        this.counterweights[i].render(ctx);
+      }
     }
 
     renderStableBridges(ctx) {
@@ -1807,6 +2351,18 @@
           auraGrad.addColorStop(1, 'rgba(46, 229, 157, 0)');
           ctx.fillStyle = auraGrad;
           ctx.fillRect(rod.x - 32, this.innerTop, 64, deckHeight);
+        }
+
+        // Uncushioned Stone Slam Column Shockwave Flash
+        if (rod.impactFlash > 0.01) {
+          ctx.fillStyle = `rgba(255, 92, 56, ${(0.38 * rod.impactFlash).toFixed(3)})`;
+          ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
+        }
+
+        // Bridge-Cushioned Shield Wave Flash
+        if (rod.cushionedFlash > 0.01) {
+          ctx.fillStyle = `rgba(46, 229, 157, ${(0.35 * rod.cushionedFlash).toFixed(3)})`;
+          ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
         }
 
         const rodWidth = 7;
@@ -2002,7 +2558,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `❖  PAIR ADJACENT 陰+陽 FOR STABLE BRIDGE (${this.bridges.length} LOCKED)  •  [T] VOID TREMOR  ❖`,
+        `❖  PAIR ADJACENT 陰+陽 TO CUSHION FALLING COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`,
         this.x + this.width / 2,
         bottomMidY
       );
@@ -2069,7 +2625,7 @@
       ctx.fillRect(this.innerLeft, this.innerTop - 4, this.innerRight - this.innerLeft, 4);
 
       const slotW = 62;
-      const slotH = 40;
+      const slotH = 38;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -2148,7 +2704,7 @@
       ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, 3);
 
       const slotW = 62;
-      const slotH = 32;
+      const slotH = 30;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -2302,9 +2858,6 @@
         integrity: 100
       };
 
-      // Periodic Void Tremor Timer
-      this.voidTremorTimer = 18.0;
-      this.voidTremorInterval = 18.0;
       this.screenShake = 0;
 
       // Ledger Lock Countdown & Psychological Horror Escalation System
@@ -2319,24 +2872,29 @@
       };
 
       // Core Jade-Tablet Abacus Instance
-      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 485 });
+      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 455 });
 
-      // Wire Strategic Bridge & Disruption Callbacks
+      // Wire Strategic Bridge & Cracking Stone Counterweight Callbacks
       this.abacus.onBridgeFormed = (newCount) => {
         this.session.score += 150 * newCount;
         this.session.integrity = Math.min(100, this.session.integrity + 5 * newCount);
         this.updateHUD();
       };
 
-      this.abacus.onDisruptionResult = ({ disruptedCount, resistedCount }) => {
-        this.screenShake = 1.0;
-        if (disruptedCount > 0) {
-          this.session.integrity = Math.max(0, this.session.integrity - disruptedCount * 8);
+      this.abacus.onCounterweightImpact = ({ cushioned, knockedCount }) => {
+        if (cushioned) {
+          this.screenShake = 0.55;
+          this.session.score += 75;
+          this.updateHUD();
+          return;
         }
-        if (resistedCount > 0) {
-          this.session.score += resistedCount * 25;
-        }
+
+        // Uncushioned Counterweight Slam deals stability damage
+        this.screenShake = 1.35;
+        const damage = 12 + knockedCount * 4;
+        this.session.integrity = Math.max(0, this.session.integrity - damage);
         this.updateHUD();
+
         if (this.session.integrity <= 0 && !this.ledger.isSlamming) {
           this.ledger.beginStoneSlam();
         }
@@ -2726,8 +3284,7 @@
     }
 
     getChamberDuration(level) {
-      // Slightly tighter Ledger Lock countdown on deeper chambers (65s -> 45s)
-      return Math.max(45, 70 - level * 5);
+      return Math.max(48, 72 - level * 4);
     }
 
     bindUIEvents() {
@@ -2739,7 +3296,6 @@
       document.getElementById('btn-next-level').addEventListener('click', () => {
         if (this.session.level < this.session.maxLevels) {
           this.session.level += 1;
-          this.voidTremorTimer = this.voidTremorInterval;
           this.ledger.reset(this.getChamberDuration(this.session.level));
           this.abacus.loadChamberCipher(this.session.level);
           this.setState(GameState.PLAYING);
@@ -2839,10 +3395,10 @@
           if (changed) {
             this.checkChamberCompletion();
           }
-        } else if (key === 't' || key === 'T') {
+        } else if (key === 'c' || key === 'C') {
+          // Dev/Test shortcut: spawn a counterweight on the currently selected column
           e.preventDefault();
-          this.voidTremorTimer = this.voidTremorInterval;
-          this.abacus.triggerVoidDisruption();
+          this.abacus.spawnCounterweight(this.abacus.selectedRodIndex);
         } else if (key === '1') {
           this.session.score += 250;
           this.updateHUD();
@@ -2858,7 +3414,6 @@
       this.session.level = 1;
       this.session.score = 0;
       this.session.integrity = 100;
-      this.voidTremorTimer = this.voidTremorInterval;
       this.screenShake = 0;
       this.ledger.reset(this.getChamberDuration(1));
       this.abacus.loadChamberCipher(1);
@@ -2962,15 +3517,7 @@
 
       if (this.currentState === GameState.PLAYING) {
         this.ledger.update(dt);
-        this.abacus.update(dt);
-
-        if (!this.ledger.isSlamming) {
-          this.voidTremorTimer -= dt;
-          if (this.voidTremorTimer <= 0) {
-            this.voidTremorTimer = this.voidTremorInterval;
-            this.abacus.triggerVoidDisruption();
-          }
-        }
+        this.abacus.update(dt, this.ledger.isSlamming);
       }
     }
 
@@ -2978,7 +3525,6 @@
       const ctx = this.ctx;
       ctx.save();
 
-      // Combine Impact Screen Shake with Psychological Horror Camera Micro-Shakes
       let shakeX = this.ledger.microShakeX;
       let shakeY = this.ledger.microShakeY;
       if (this.screenShake > 0) {
@@ -2999,7 +3545,7 @@
       // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Active Gameplay Jade-Tablet Abacus & Ledger Lock Scroll Bar
+      // 4. Active Gameplay Jade-Tablet Abacus, Counterweights & Ledger Lock Scroll Bar
       if (this.currentState === GameState.PLAYING) {
         this.abacus.render(
           ctx,
@@ -3097,7 +3643,7 @@
 
       const jadePulse = 0.85 + Math.sin(this.ambientPulse * 1.1) * 0.15;
       const centerX = LOGICAL_WIDTH / 2;
-      const centerY = LOGICAL_HEIGHT / 2 + 42;
+      const centerY = LOGICAL_HEIGHT / 2 + 78;
       const jadeRadius = 480 * jadePulse;
 
       const jadeAura = ctx.createRadialGradient(
