@@ -1,8 +1,8 @@
 /**
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
- * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus, and
- * Polarity-Based Spring-Physics Bead Entities
+ * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
+ * Polarity-Based Spring-Physics Bead Entities, and Unified Pointer/Touch + Keyboard Controls
  */
 
 (function () {
@@ -50,15 +50,15 @@
   /**
    * Individual Interactive Bead Entity
    * Models underdamped harmonic spring physics along a vertical rod,
-   * numerical magnitude (1, 2, 5), and Yin/Yang polarity rendering.
+   * pointer drag tracking with discrete slot snapping, and Yin/Yang polarity rendering.
    */
   class Bead {
     constructor({ rodIndex, deck, slotIndex, value, polarity, restY, activeY, rx, ry }) {
       this.rodIndex = rodIndex;
       this.deck = deck; // 'HEAVEN' or 'EARTH'
       this.slotIndex = slotIndex;
-      this.value = value; // Magnitude: 1, 2, or 5
-      this.polarity = polarity; // Polarity.YIN or Polarity.YANG
+      this.value = value;
+      this.polarity = polarity;
 
       this.restY = restY;
       this.activeY = activeY;
@@ -66,7 +66,7 @@
       this.targetY = restY;
       this.vy = 0;
 
-      // Underdamped Spring Constants for Tactile Stone/Jade Clack
+      // Underdamped Spring Constants
       this.stiffness = 340;
       this.damping = 21;
 
@@ -75,6 +75,8 @@
 
       this.active = false;
       this.hover = false;
+      this.selected = false;
+      this.dragging = false;
       this.impactPulse = 0;
       this.phase = (rodIndex * 0.7 + slotIndex * 1.1) % (Math.PI * 2);
     }
@@ -84,11 +86,19 @@
       return this.polarity === Polarity.YANG ? this.value : -this.value;
     }
 
-    setState(isActive, impulse = 0) {
-      if (this.active !== isActive) {
-        this.active = isActive;
-        this.targetY = this.active ? this.activeY : this.restY;
+    signedValueWhenActive() {
+      return this.polarity === Polarity.YANG ? this.value : -this.value;
+    }
+
+    setState(isActive, impulse = 0, forceSnap = false) {
+      const changed = this.active !== isActive;
+      this.active = isActive;
+      this.targetY = this.active ? this.activeY : this.restY;
+      if (changed || forceSnap) {
         this.vy += impulse;
+        if (forceSnap) {
+          this.impactPulse = 1.0;
+        }
       }
     }
 
@@ -97,6 +107,8 @@
       this.activeY = activeY;
       this.active = false;
       this.hover = false;
+      this.selected = false;
+      this.dragging = false;
       this.y = restY;
       this.targetY = restY;
       this.vy = 0;
@@ -104,15 +116,21 @@
     }
 
     hitTest(px, py, rodX) {
-      const dx = (px - rodX) / (this.rx + 5);
-      const dy = (py - this.y) / (this.ry + 5);
+      const dx = (px - rodX) / (this.rx + 7);
+      const dy = (py - this.y) / (this.ry + 6);
       return dx * dx + dy * dy <= 1;
     }
 
     update(dt) {
       this.phase += dt * 3.1;
       if (this.impactPulse > 0) {
-        this.impactPulse = Math.max(0, this.impactPulse - dt * 3.2);
+        this.impactPulse = Math.max(0, this.impactPulse - dt * 3.0);
+      }
+
+      // Bypass spring integration while directly manipulated by pointer drag
+      if (this.dragging) {
+        this.vy = 0;
+        return;
       }
 
       // Harmonic Spring Integration: F = -k * x - c * v
@@ -124,8 +142,7 @@
       this.vy += accel * dt;
       this.y += this.vy * dt;
 
-      // Trigger subtle impact flash when snapping into destination
-      if (Math.abs(displacement) < 1.2 && Math.abs(this.vy) > 18) {
+      if (Math.abs(displacement) < 1.4 && Math.abs(this.vy) > 18) {
         this.impactPulse = Math.min(1, Math.abs(this.vy) / 140);
       }
 
@@ -135,29 +152,33 @@
       }
     }
 
-    render(ctx, rodX) {
+    render(ctx, rodX, pulsePhase) {
       const isYin = this.polarity === Polarity.YIN;
       const rx = this.rx;
       const ry = this.ry;
       const cy = this.y;
       const pulse = 0.72 + 0.28 * Math.sin(this.phase);
+      const isFocused = this.hover || this.selected || this.dragging;
 
       ctx.save();
 
-      // 1. Contact Drop Shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      // 1. Contact Drop Shadow (lifts slightly when dragged)
+      const shadowOffset = this.dragging ? 8 : 4.5;
+      ctx.fillStyle = this.dragging ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.6)';
       ctx.beginPath();
-      ctx.ellipse(rodX, cy + 4.5, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
+      ctx.ellipse(rodX, cy + shadowOffset, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Polarity Aura (Amplified when Active, Hovered, or Snapping)
-      const auraStrength = this.active
-        ? 0.42 + this.impactPulse * 0.35
-        : this.hover
-          ? 0.28
-          : 0.12;
+      // 2. Polarity Aura
+      const auraStrength = this.dragging
+        ? 0.62
+        : this.active
+          ? 0.42 + this.impactPulse * 0.35
+          : isFocused
+            ? 0.32
+            : 0.12;
 
-      const auraRadius = rx * (this.active ? 1.75 : 1.4);
+      const auraRadius = rx * (this.active || this.dragging ? 1.8 : 1.42);
       const auraGrad = ctx.createRadialGradient(rodX, cy, rx * 0.3, rodX, cy, auraRadius);
       if (isYin) {
         auraGrad.addColorStop(0, `rgba(46, 229, 215, ${(auraStrength * pulse).toFixed(3)})`);
@@ -177,9 +198,7 @@
       ctx.fill();
       ctx.restore();
 
-      // 3. Distinct Geometric Silhouette:
-      //    - YIN (Negative / Cyan-Jade): Chamfered Octagonal Jade Prism
-      //    - YANG (Positive / Crimson-Amber): Fluted Biconical Amber-Ruby Ellipsoid
+      // 3. Bead Silhouette & Mineral Gradient
       this.traceBeadShape(ctx, rodX, cy, rx, ry, isYin);
 
       const bodyGrad = ctx.createRadialGradient(
@@ -192,8 +211,7 @@
       );
 
       if (isYin) {
-        // Cyan-Jade Mineral Palette
-        if (this.active) {
+        if (this.active || this.dragging) {
           bodyGrad.addColorStop(0.0, '#c4fff9');
           bodyGrad.addColorStop(0.28, '#2ee5c8');
           bodyGrad.addColorStop(0.72, '#0f6e68');
@@ -205,8 +223,7 @@
           bodyGrad.addColorStop(1.0, '#041716');
         }
       } else {
-        // Crimson-Amber Sunstone Palette
-        if (this.active) {
+        if (this.active || this.dragging) {
           bodyGrad.addColorStop(0.0, '#ffe2b0');
           bodyGrad.addColorStop(0.28, '#ff7b39');
           bodyGrad.addColorStop(0.72, '#9e2626');
@@ -223,27 +240,27 @@
       ctx.fill();
 
       // 4. Crisp Rim Outline
-      ctx.strokeStyle = this.active
-        ? isYin
-          ? '#a6fff4'
-          : '#ffbe73'
-        : this.hover
-          ? '#e8d292'
-          : isYin
-            ? 'rgba(46, 229, 200, 0.5)'
-            : 'rgba(245, 118, 72, 0.5)';
-      ctx.lineWidth = this.active || this.hover ? 1.8 : 1.25;
+      ctx.strokeStyle = this.dragging
+        ? '#ffffff'
+        : this.active
+          ? isYin
+            ? '#a6fff4'
+            : '#ffbe73'
+          : isFocused
+            ? '#2ee59d'
+            : isYin
+              ? 'rgba(46, 229, 200, 0.5)'
+              : 'rgba(245, 118, 72, 0.5)';
+      ctx.lineWidth = this.active || isFocused ? 1.8 : 1.25;
       ctx.stroke();
 
       // 5. Internal Facet / Equatorial Groove
       ctx.strokeStyle = 'rgba(5, 10, 9, 0.55)';
       ctx.lineWidth = 1;
       if (isYin) {
-        // Inner Inscribed Octagon Line
         this.traceBeadShape(ctx, rodX, cy, rx * 0.76, ry * 0.68, true);
         ctx.stroke();
       } else {
-        // Curved Sun-Ridge Arc
         ctx.beginPath();
         ctx.moveTo(rodX - rx + 4, cy);
         ctx.quadraticCurveTo(rodX, cy + 4, rodX + rx - 4, cy);
@@ -251,7 +268,6 @@
       }
 
       // 6. Glowing Polarity Rune & Numerical Value Inscription
-      //    Yin uses '陰' + '-N', Yang uses '陽' + '+N'
       const runeChar = isYin ? '陰' : '陽';
       const valLabel = isYin ? `-${this.value}` : `+${this.value}`;
 
@@ -259,20 +275,18 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.shadowColor = isYin ? 'rgba(60, 255, 230, 0.9)' : 'rgba(255, 145, 70, 0.9)';
-      ctx.shadowBlur = this.active ? 8 : 4;
+      ctx.shadowBlur = this.active || this.dragging ? 8 : 4;
 
-      // Polarity Rune on Left Half of Bead
       ctx.font = '700 11px serif';
-      ctx.fillStyle = this.active
+      ctx.fillStyle = this.active || this.dragging
         ? '#ffffff'
         : isYin
           ? 'rgba(155, 255, 240, 0.85)'
           : 'rgba(255, 205, 155, 0.85)';
       ctx.fillText(runeChar, rodX - 8, cy + 0.5);
 
-      // Signed Value Badge on Right Half of Bead
       ctx.font = '700 11px monospace';
-      ctx.fillStyle = this.active
+      ctx.fillStyle = this.active || this.dragging
         ? isYin
           ? '#9efffa'
           : '#ffe49e'
@@ -282,13 +296,71 @@
       ctx.fillText(valLabel, rodX + 9, cy + 0.5);
       ctx.restore();
 
+      // 7. Glowing Jade Targeting Reticle when Hovered, Keyboard-Selected, or Dragged
+      if (isFocused) {
+        this.renderJadeReticle(ctx, rodX, cy, rx, ry, pulsePhase);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * Renders an animated Imperial Jade targeting reticle around the active/hovered bead.
+     */
+    renderJadeReticle(ctx, cx, cy, rx, ry, pulsePhase) {
+      const breathe = Math.sin(pulsePhase * 2.2) * 2.2;
+      const padX = rx + 7 + breathe;
+      const padY = ry + 6 + breathe * 0.6;
+      const bracketLen = 7;
+
+      ctx.save();
+      ctx.strokeStyle = this.dragging ? '#9effd6' : '#2ee59d';
+      ctx.shadowColor = 'rgba(46, 229, 157, 0.95)';
+      ctx.shadowBlur = this.dragging ? 14 : 9;
+      ctx.lineWidth = this.dragging ? 2.2 : 1.75;
+
+      // Four Corner Framing Brackets
+      ctx.beginPath();
+      // Top-Left
+      ctx.moveTo(cx - padX, cy - padY + bracketLen);
+      ctx.lineTo(cx - padX, cy - padY);
+      ctx.lineTo(cx - padX + bracketLen, cy - padY);
+
+      // Top-Right
+      ctx.moveTo(cx + padX - bracketLen, cy - padY);
+      ctx.lineTo(cx + padX, cy - padY);
+      ctx.lineTo(cx + padX, cy - padY + bracketLen);
+
+      // Bottom-Right
+      ctx.moveTo(cx + padX, cy + padY - bracketLen);
+      ctx.lineTo(cx + padX, cy + padY);
+      ctx.lineTo(cx + padX - bracketLen, cy + padY);
+
+      // Bottom-Left
+      ctx.moveTo(cx - padX + bracketLen, cy + padY);
+      ctx.lineTo(cx - padX, cy + padY);
+      ctx.lineTo(cx - padX, cy + padY - bracketLen);
+      ctx.stroke();
+
+      // Lateral Jade Diamond Pips
+      ctx.fillStyle = '#9effd6';
+      [-1, 1].forEach((dir) => {
+        const px = cx + dir * (padX + 4);
+        ctx.beginPath();
+        ctx.moveTo(px, cy - 3);
+        ctx.lineTo(px + dir * 3, cy);
+        ctx.lineTo(px, cy + 3);
+        ctx.lineTo(px - dir * 3, cy);
+        ctx.closePath();
+        ctx.fill();
+      });
+
       ctx.restore();
     }
 
     traceBeadShape(ctx, cx, cy, rx, ry, isYin) {
       ctx.beginPath();
       if (isYin) {
-        // Chamfered Octagonal Jade Tablet Prism
         const cutX = rx * 0.34;
         const cutY = ry * 0.42;
         ctx.moveTo(cx - rx + cutX, cy - ry);
@@ -301,7 +373,6 @@
         ctx.lineTo(cx - rx, cy - ry + cutY);
         ctx.closePath();
       } else {
-        // Fluted Yang Sunstone Ellipsoid with Pointed Lateral Tips
         ctx.moveTo(cx - rx, cy);
         ctx.quadraticCurveTo(cx - rx * 0.55, cy - ry * 1.12, cx, cy - ry);
         ctx.quadraticCurveTo(cx + rx * 0.55, cy - ry * 1.12, cx + rx, cy);
@@ -314,9 +385,8 @@
 
   /**
    * Modular Jade-Tablet Abacus Assembly
-   * Manages carved obsidian-jade frame, vertical rods, Heaven/Earth reckoning beam,
-   * top Target Sum Displays, bottom Real-Time Current Column Sum Readouts, and
-   * interactive Yin/Yang Bead entities.
+   * Supports smooth click/touch-and-drag along vertical tracks with discrete slot snapping,
+   * full keyboard navigation (Arrows / WASD + Space / Enter), and glowing jade reticle selection.
    */
   class JadeAbacus {
     constructor(options = {}) {
@@ -328,15 +398,15 @@
 
       // Internal Structural Geometry
       this.frameThickness = 24;
-      this.headerHeight = 52; // Top Target Sum Tablet Bar
-      this.footerHeight = 46; // Bottom Current Column Sum Bar
+      this.headerHeight = 52;
+      this.footerHeight = 46;
       this.beamThickness = 14;
 
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 106; // Divides Heaven (upper) & Earth (lower) decks
+      this.beamY = this.innerTop + 106;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
@@ -348,12 +418,18 @@
       // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
 
-      // Column State Data
+      // Column & Selection State
       this.rods = [];
       this.pulsePhase = 0;
+      this.selectedRodIndex = 4; // Center column default
+      this.selectedBeadIndex = 1; // Topmost Earth bead default (0 = Heaven, 1..4 = Earth)
       this.hoveredBead = null;
 
+      // Active Dragging State
+      this.dragState = null;
+
       this.initRods();
+      this.syncSelectionFlags();
     }
 
     initRods() {
@@ -372,7 +448,6 @@
           beads: []
         };
 
-        // 1 Heaven Bead (Value 5) + 4 Earth Beads (Values: 2, 1, 1, 2)
         const heavenBead = new Bead({
           rodIndex: c,
           deck: 'HEAVEN',
@@ -424,9 +499,6 @@
       return bottomLimit - (3 - beadIndex) * this.beadStep;
     }
 
-    /**
-     * Generates organic nephrite jade mineral veins on an offscreen canvas.
-     */
     bakeJadeVeins() {
       const tex = document.createElement('canvas');
       tex.width = this.width;
@@ -471,15 +543,11 @@
       return tex;
     }
 
-    /**
-     * Generates solvable Yin/Yang polarity bead configurations and target sums
-     * for each column in the current chamber.
-     */
     loadChamberCipher(level = 1) {
       const rand = createSeededRandom(9000 + level * 137);
+      this.dragState = null;
 
       this.rods.forEach((rod) => {
-        // Assign balanced Yin/Yang polarities across the column's beads
         rod.heavenBead.polarity = rand() < 0.65 ? Polarity.YANG : Polarity.YIN;
         rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
 
@@ -487,7 +555,6 @@
         let yangCount = rod.heavenBead.polarity === Polarity.YANG ? 1 : 0;
 
         rod.earthBeads.forEach((eb, idx) => {
-          // Ensure every column contains both Yin and Yang beads
           if (idx === 3 && yinCount === 0) {
             eb.polarity = Polarity.YIN;
           } else if (idx === 3 && yangCount === 0) {
@@ -502,16 +569,14 @@
           eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
         });
 
-        // Pick a guaranteed-solvable non-zero target sum by sampling a valid active subset
         const heavenActive = rand() < 0.55;
-        const earthActiveCount = Math.floor(rand() * 5); // 0..4 contiguous earth beads
+        const earthActiveCount = Math.floor(rand() * 5);
         let target = heavenActive ? rod.heavenBead.signedValueWhenActive() : 0;
         for (let k = 0; k < earthActiveCount; k++) {
           const eb = rod.earthBeads[k];
           target += eb.polarity === Polarity.YANG ? eb.value : -eb.value;
         }
 
-        // Avoid 0 as target so player must always engage beads
         if (target === 0) {
           target =
             rod.earthBeads[0].polarity === Polarity.YANG
@@ -522,6 +587,20 @@
         rod.targetSum = target;
         this.recalculateRod(rod, false);
       });
+
+      this.selectedRodIndex = Math.floor(this.columns / 2);
+      this.selectedBeadIndex = 1;
+      this.syncSelectionFlags();
+    }
+
+    syncSelectionFlags() {
+      for (let c = 0; c < this.rods.length; c++) {
+        const rod = this.rods[c];
+        for (let b = 0; b < rod.beads.length; b++) {
+          rod.beads[b].selected =
+            c === this.selectedRodIndex && b === this.selectedBeadIndex;
+        }
+      }
     }
 
     recalculateRod(rod, triggerPulse = true) {
@@ -542,12 +621,121 @@
       return this.rods.every((r) => r.isMatched);
     }
 
+    /**
+     * Toggles a bead (or soroban Earth bead stack) with spring impulse feedback.
+     */
+    toggleBead(rodIndex, beadIndex) {
+      const rod = this.rods[rodIndex];
+      if (!rod) return false;
+
+      if (beadIndex === 0) {
+        const hb = rod.heavenBead;
+        const nextState = !hb.active;
+        hb.setState(nextState, nextState ? 220 : -220, true);
+        this.recalculateRod(rod, true);
+        return true;
+      }
+
+      const earthIdx = beadIndex - 1;
+      const eb = rod.earthBeads[earthIdx];
+      if (!eb) return false;
+
+      const activating = !eb.active;
+      if (activating) {
+        for (let k = 0; k <= earthIdx; k++) {
+          rod.earthBeads[k].setState(true, -230 - (earthIdx - k) * 35, true);
+        }
+      } else {
+        for (let k = earthIdx; k < rod.earthBeads.length; k++) {
+          rod.earthBeads[k].setState(false, 230 + (k - earthIdx) * 35, true);
+        }
+      }
+
+      this.recalculateRod(rod, true);
+      return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Keyboard Navigation & Action Controls
+    // -------------------------------------------------------------------------
+
+    moveSelectionColumn(delta) {
+      this.selectedRodIndex =
+        (this.selectedRodIndex + delta + this.columns) % this.columns;
+      this.syncSelectionFlags();
+    }
+
+    moveSelectionBead(delta) {
+      const totalBeadsPerRod = 5; // 0 = Heaven, 1..4 = Earth
+      this.selectedBeadIndex =
+        (this.selectedBeadIndex + delta + totalBeadsPerRod) % totalBeadsPerRod;
+      this.syncSelectionFlags();
+    }
+
+    activateSelectedBead() {
+      return this.toggleBead(this.selectedRodIndex, this.selectedBeadIndex);
+    }
+
+    // -------------------------------------------------------------------------
+    // Pointer / Touch Click-and-Drag Controls with Discrete Slot Snapping
+    // -------------------------------------------------------------------------
+
+    handlePointerDown(px, py) {
+      for (let c = 0; c < this.rods.length; c++) {
+        const rod = this.rods[c];
+        for (let b = 0; b < rod.beads.length; b++) {
+          const bead = rod.beads[b];
+          if (bead.hitTest(px, py, rod.x)) {
+            // Focus keyboard/reticle selection onto the grabbed bead
+            this.selectedRodIndex = c;
+            this.selectedBeadIndex = b;
+            this.syncSelectionFlags();
+
+            const minY = Math.min(bead.restY, bead.activeY);
+            const maxY = Math.max(bead.restY, bead.activeY);
+
+            bead.dragging = true;
+            this.dragState = {
+              rodIndex: c,
+              beadIndex: b,
+              bead,
+              startPointerY: py,
+              startBeadY: bead.y,
+              initialActive: bead.active,
+              minY,
+              maxY,
+              movedDistance: 0
+            };
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     handlePointerMove(px, py) {
+      // 1. Active Drag Tracking along Vertical Track
+      if (this.dragState) {
+        const ds = this.dragState;
+        const deltaY = py - ds.startPointerY;
+        ds.movedDistance = Math.max(ds.movedDistance, Math.abs(deltaY));
+
+        const clampedY = Math.max(ds.minY, Math.min(ds.maxY, ds.startBeadY + deltaY));
+        ds.bead.y = clampedY;
+
+        // If dragging an Earth bead, push neighboring Earth beads smoothly along the rod
+        if (ds.beadIndex > 0) {
+          this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1, clampedY);
+        }
+        return true;
+      }
+
+      // 2. Hover Reticle Detection
       this.hoveredBead = null;
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
-        for (let i = 0; i < rod.beads.length; i++) {
-          const bead = rod.beads[i];
+        for (let b = 0; b < rod.beads.length; b++) {
+          const bead = rod.beads[b];
           bead.hover = false;
           if (bead.hitTest(px, py, rod.x)) {
             bead.hover = true;
@@ -559,41 +747,84 @@
     }
 
     /**
-     * Toggles Heaven or Earth beads with spring impulses and soroban cascading.
+     * Prevents Earth beads from overlapping when one is dragged up or down the rod.
      */
-    handlePointerClick(px, py) {
-      for (let c = 0; c < this.rods.length; c++) {
-        const rod = this.rods[c];
+    coupleEarthBeadDrag(rodIndex, draggedEarthIdx, draggedY) {
+      const rod = this.rods[rodIndex];
+      const step = this.beadStep;
 
-        // 1. Check Heaven Bead
-        const hb = rod.heavenBead;
-        if (hb.hitTest(px, py, rod.x)) {
-          const nextState = !hb.active;
-          hb.setState(nextState, nextState ? 210 : -210);
-          this.recalculateRod(rod, true);
-          return true;
-        }
+      // Push beads above (0 .. draggedEarthIdx - 1) upward if collided
+      for (let k = draggedEarthIdx - 1; k >= 0; k--) {
+        const upper = rod.earthBeads[k];
+        const lowerY = rod.earthBeads[k + 1].y;
+        const maxAllowedY = lowerY - step;
+        upper.dragging = true;
+        upper.y = Math.min(upper.restY, Math.max(upper.activeY, Math.min(upper.y, maxAllowedY)));
+      }
 
-        // 2. Check Earth Beads (Authentic Soroban Cascading Push with Staggered Spring Impulse)
-        for (let b = 0; b < rod.earthBeads.length; b++) {
-          const eb = rod.earthBeads[b];
-          if (eb.hitTest(px, py, rod.x)) {
-            const activating = !eb.active;
-            if (activating) {
-              for (let k = 0; k <= b; k++) {
-                rod.earthBeads[k].setState(true, -220 - (b - k) * 35);
-              }
-            } else {
-              for (let k = b; k < rod.earthBeads.length; k++) {
-                rod.earthBeads[k].setState(false, 220 + (k - b) * 35);
-              }
-            }
-            this.recalculateRod(rod, true);
-            return true;
+      // Push beads below (draggedEarthIdx + 1 .. 3) downward if collided
+      for (let k = draggedEarthIdx + 1; k < rod.earthBeads.length; k++) {
+        const lower = rod.earthBeads[k];
+        const upperY = rod.earthBeads[k - 1].y;
+        const minAllowedY = upperY + step;
+        lower.dragging = true;
+        lower.y = Math.max(lower.activeY, Math.min(lower.restY, Math.max(lower.y, minAllowedY)));
+      }
+    }
+
+    /**
+     * Commits drag gesture by snapping to the nearest discrete slot (or toggling on tap).
+     * Returns true if any bead state changed.
+     */
+    handlePointerUp() {
+      if (!this.dragState) return false;
+
+      const ds = this.dragState;
+      const rod = this.rods[ds.rodIndex];
+      this.dragState = null;
+
+      // Clear dragging flags across the rod
+      rod.beads.forEach((b) => {
+        b.dragging = false;
+      });
+
+      // Short tap (< 6px drag) acts as a crisp toggle
+      if (ds.movedDistance < 6) {
+        return this.toggleBead(ds.rodIndex, ds.beadIndex);
+      }
+
+      // Snap to nearest discrete slot based on midpoint threshold
+      const midY = (ds.restY + ds.activeY) * 0.5;
+      const shouldActivate =
+        ds.bead.deck === 'HEAVEN' ? ds.bead.y >= midY : ds.bead.y <= midY;
+
+      if (ds.beadIndex === 0) {
+        const impulse = shouldActivate ? 160 : -160;
+        ds.bead.setState(shouldActivate, impulse, true);
+      } else {
+        const earthIdx = ds.beadIndex - 1;
+        if (shouldActivate) {
+          for (let k = 0; k <= earthIdx; k++) {
+            rod.earthBeads[k].setState(true, -170 - (earthIdx - k) * 25, true);
+          }
+          // Restore any beads below that weren't previously active
+          for (let k = earthIdx + 1; k < rod.earthBeads.length; k++) {
+            const eb = rod.earthBeads[k];
+            eb.setState(eb.active, 0, false);
+          }
+        } else {
+          for (let k = earthIdx; k < rod.earthBeads.length; k++) {
+            rod.earthBeads[k].setState(false, 170 + (k - earthIdx) * 25, true);
+          }
+          for (let k = 0; k < earthIdx; k++) {
+            const eb = rod.earthBeads[k];
+            eb.setState(eb.active, 0, false);
           }
         }
       }
-      return false;
+
+      this.recalculateRod(rod, true);
+      return true;
     }
 
     update(dt) {
@@ -602,17 +833,14 @@
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
-        // Update Spring Physics on All Beads in Column
         for (let i = 0; i < rod.beads.length; i++) {
           rod.beads[i].update(dt);
         }
 
-        // Decay Current Sum Readout Pop Animation
         if (rod.sumPulse > 0) {
           rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
         }
 
-        // Smoothly Animate Column Harmony Glow
         const targetGlow = rod.isMatched ? 1 : 0;
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
@@ -644,25 +872,27 @@
         this.innerBottom - this.innerTop
       );
 
-      // Subtle Engraved Sacred Geometry & Watermark Runes
       this.renderBackplateEtchings(ctx);
 
-      // 3. Per-Column Resonance Aura & Vertical Jade-Bronze Rods
+      // 3. Per-Column Resonance Aura, Selected Column Track Highlight & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
 
-      // 4. Carved Nephrite Jade Outer Frame + Inner Shadows + Mineral Veins
+      // 4. Discrete Slot Magnetic Guide Pips during Active Drag
+      this.renderDragSnapGuides(ctx);
+
+      // 5. Carved Nephrite Jade Outer Frame
       this.renderCarvedJadeFrame(ctx);
 
-      // 5. Top Target Sum Display Tablet (Above Each Column)
+      // 6. Top Target Sum Display Tablet
       this.renderTargetSumHeader(ctx);
 
-      // 6. Bottom Real-Time Current Column Sum Display (Beneath Each Rod)
+      // 7. Bottom Real-Time Current Column Sum Display
       this.renderCurrentSumFooter(ctx);
 
-      // 7. Central Horizontal Reckoning Bar (Heaven / Earth Divider)
+      // 8. Central Horizontal Reckoning Bar
       this.renderReckoningBar(ctx);
 
-      // 8. Interactive Yin/Yang Bead Entities
+      // 9. Interactive Yin/Yang Bead Entities + Jade Reticle
       this.renderAllBeads(ctx);
 
       ctx.restore();
@@ -698,7 +928,25 @@
     renderRodsAndColumnAuras(ctx) {
       const deckHeight = this.innerBottom - this.innerTop;
 
-      this.rods.forEach((rod) => {
+      this.rods.forEach((rod, cIdx) => {
+        const isSelectedCol = cIdx === this.selectedRodIndex;
+
+        // Subtle Vertical Track Highlight for Active Keyboard Column
+        if (isSelectedCol) {
+          const selGrad = ctx.createLinearGradient(
+            rod.x - 34,
+            this.innerTop,
+            rod.x + 34,
+            this.innerTop
+          );
+          selGrad.addColorStop(0, 'rgba(46, 229, 157, 0)');
+          selGrad.addColorStop(0.5, 'rgba(46, 229, 157, 0.09)');
+          selGrad.addColorStop(1, 'rgba(46, 229, 157, 0)');
+          ctx.fillStyle = selGrad;
+          ctx.fillRect(rod.x - 34, this.innerTop, 68, deckHeight);
+        }
+
+        // Harmony Aura when Column Matches Target Sum
         if (rod.matchGlow > 0.01) {
           const auraGrad = ctx.createLinearGradient(
             rod.x - 32,
@@ -722,17 +970,37 @@
           0
         );
         rodGrad.addColorStop(0.0, '#0a1410');
-        rodGrad.addColorStop(0.35, rod.isMatched ? '#36d695' : '#254a3c');
-        rodGrad.addColorStop(0.65, rod.isMatched ? '#8effcf' : '#4a7c68');
+        rodGrad.addColorStop(0.35, rod.isMatched ? '#36d695' : isSelectedCol ? '#326652' : '#254a3c');
+        rodGrad.addColorStop(0.65, rod.isMatched ? '#8effcf' : isSelectedCol ? '#68b899' : '#4a7c68');
         rodGrad.addColorStop(1.0, '#08100d');
 
         ctx.fillStyle = rodGrad;
         ctx.fillRect(rod.x - rodWidth / 2, this.innerTop, rodWidth, deckHeight);
 
-        ctx.fillStyle = '#8c7238';
+        ctx.fillStyle = isSelectedCol ? '#d9b86c' : '#8c7238';
         ctx.fillRect(rod.x - 6, this.innerTop, 12, 4);
         ctx.fillRect(rod.x - 6, this.innerBottom - 4, 12, 4);
       });
+    }
+
+    /**
+     * Renders glowing snap-destination markers on the rod while dragging a bead.
+     */
+    renderDragSnapGuides(ctx) {
+      if (!this.dragState) return;
+      const ds = this.dragState;
+      const rod = this.rods[ds.rodIndex];
+
+      ctx.save();
+      [ds.restY, ds.activeY].forEach((slotY) => {
+        ctx.strokeStyle = 'rgba(46, 229, 157, 0.55)';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(rod.x, slotY, this.beadRx + 2, this.beadRy, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.restore();
     }
 
     renderCarvedJadeFrame(ctx) {
@@ -773,7 +1041,7 @@
 
       ctx.restore();
 
-      // Inner Shadows Cast by Frame onto Abacus Chamber
+      // Inner Shadows
       ctx.save();
       ctx.beginPath();
       ctx.rect(
@@ -839,7 +1107,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        '❖  陰 YIN (- / CYAN-JADE)   •   G0744 POLARITY TABLET   •   陽 YANG (+ / CRIMSON-AMBER)  ❖',
+        '❖  DRAG / CLICK BEADS  •  [A/D] COLUMN  •  [W/S] BEAD  •  [SPACE] SLIDE  ❖',
         this.x + this.width / 2,
         bottomMidY
       );
@@ -889,9 +1157,6 @@
       ctx.restore();
     }
 
-    /**
-     * Renders the Target Sum Display at the top of each column.
-     */
     renderTargetSumHeader(ctx) {
       const headerTop = this.y + this.frameThickness - 4;
       const headerHeight = this.headerHeight;
@@ -911,10 +1176,11 @@
       const slotW = 62;
       const slotH = 42;
 
-      this.rods.forEach((rod) => {
+      this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
         const sy = headerTop + 4;
         const matched = rod.isMatched;
+        const isSelectedCol = cIdx === this.selectedRodIndex;
         const isNegTarget = rod.targetSum < 0;
         const absTarget = Math.min(9, Math.abs(rod.targetSum));
 
@@ -924,10 +1190,12 @@
 
         ctx.strokeStyle = matched
           ? '#2ee59d'
-          : isNegTarget
-            ? 'rgba(46, 229, 200, 0.5)'
-            : 'rgba(245, 128, 72, 0.5)';
-        ctx.lineWidth = matched ? 1.8 : 1;
+          : isSelectedCol
+            ? '#e3c778'
+            : isNegTarget
+              ? 'rgba(46, 229, 200, 0.5)'
+              : 'rgba(245, 128, 72, 0.5)';
+        ctx.lineWidth = matched || isSelectedCol ? 1.8 : 1;
         ctx.stroke();
 
         if (matched) {
@@ -939,7 +1207,6 @@
           ctx.restore();
         }
 
-        // Etched Chinese Numeral (with 負 prefix if negative)
         const numeral = IMPERIAL_DIGITS[absTarget] || '零';
         ctx.save();
         ctx.font = '700 18px serif';
@@ -955,7 +1222,6 @@
         ctx.fillText(numeral, rod.x - 13, sy + slotH * 0.5 + 1);
         ctx.restore();
 
-        // Signed Arabic Target Number
         const signedStr = rod.targetSum > 0 ? `+${rod.targetSum}` : `${rod.targetSum}`;
         ctx.font = '700 13px monospace';
         ctx.textAlign = 'center';
@@ -967,20 +1233,15 @@
       ctx.restore();
     }
 
-    /**
-     * Renders the real-time Current Column Sum display beneath each vertical rod.
-     */
     renderCurrentSumFooter(ctx) {
       const footerTop = this.innerBottom;
       const footerHeight = this.footerHeight;
 
       ctx.save();
 
-      // Recessed Obsidian Footer Channel
       ctx.fillStyle = '#070c0a';
       ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, footerHeight);
 
-      // Gold Divider Trim Separating Abacus Chamber from Footer Readout
       const trimGrad = ctx.createLinearGradient(this.innerLeft, 0, this.innerRight, 0);
       trimGrad.addColorStop(0.0, '#59451b');
       trimGrad.addColorStop(0.5, '#b89852');
@@ -991,13 +1252,13 @@
       const slotW = 62;
       const slotH = 34;
 
-      this.rods.forEach((rod) => {
+      this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
         const sy = footerTop + 7;
         const matched = rod.isMatched;
+        const isSelectedCol = cIdx === this.selectedRodIndex;
         const sum = rod.currentSum;
 
-        // Subtle Pop Scale on Value Change
         const scale = 1 + rod.sumPulse * 0.14;
 
         ctx.save();
@@ -1005,7 +1266,6 @@
         ctx.scale(scale, scale);
         ctx.translate(-rod.x, -(sy + slotH / 2));
 
-        // Recessed Stone Readout Cell
         ctx.fillStyle = matched
           ? 'rgba(20, 66, 48, 0.95)'
           : sum < 0
@@ -1018,15 +1278,16 @@
 
         ctx.strokeStyle = matched
           ? '#2ee59d'
-          : sum < 0
-            ? 'rgba(46, 229, 200, 0.45)'
-            : sum > 0
-              ? 'rgba(255, 118, 64, 0.45)'
-              : 'rgba(118, 145, 134, 0.25)';
-        ctx.lineWidth = matched ? 1.8 : 1;
+          : isSelectedCol
+            ? '#e3c778'
+            : sum < 0
+              ? 'rgba(46, 229, 200, 0.45)'
+              : sum > 0
+                ? 'rgba(255, 118, 64, 0.45)'
+                : 'rgba(118, 145, 134, 0.25)';
+        ctx.lineWidth = matched || isSelectedCol ? 1.8 : 1;
         ctx.stroke();
 
-        // Real-Time Signed Current Column Sum Readout
         const formattedSum = sum > 0 ? `+${sum}` : `${sum}`;
         ctx.font = '700 15px monospace';
         ctx.textAlign = 'center';
@@ -1085,11 +1346,24 @@
     }
 
     renderAllBeads(ctx) {
+      // Draw unselected beads first, then selected/hovered/dragged beads on top so reticles never clip
+      const overlayBeads = [];
+
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
         for (let i = 0; i < rod.beads.length; i++) {
-          rod.beads[i].render(ctx, rod.x);
+          const bead = rod.beads[i];
+          if (bead.hover || bead.selected || bead.dragging) {
+            overlayBeads.push({ bead, rodX: rod.x });
+          } else {
+            bead.render(ctx, rod.x, this.pulsePhase);
+          }
         }
+      }
+
+      for (let i = 0; i < overlayBeads.length; i++) {
+        const { bead, rodX } = overlayBeads[i];
+        bead.render(ctx, rodX, this.pulsePhase);
       }
     }
 
@@ -1107,11 +1381,6 @@
       ctx.closePath();
     }
   }
-
-  // Helper method on Bead prototype for target generation
-  Bead.prototype.signedValueWhenActive = function () {
-    return this.polarity === Polarity.YANG ? this.value : -this.value;
-  };
 
   class JadeAbacusEngine {
     constructor(canvasId) {
@@ -1203,7 +1472,6 @@
       const bctx = this.offscreenBg.getContext('2d', { alpha: false });
       const rand = createSeededRandom(7442026);
 
-      // 1. Misty Moonlit Night Sky Gradient
       const skyGrad = bctx.createLinearGradient(0, 0, 0, 500);
       skyGrad.addColorStop(0.0, '#050807');
       skyGrad.addColorStop(0.45, '#0b1613');
@@ -1222,7 +1490,6 @@
         bctx.fill();
       }
 
-      // Pale Imperial Moon & Halo
       const moonX = 975;
       const moonY = 148;
       const moonHalo = bctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 195);
@@ -1245,18 +1512,15 @@
       bctx.arc(moonX + 12, moonY + 9, 8, 0, Math.PI * 2);
       bctx.fill();
 
-      // 2. Layered Distant Mountain Ridges
       this.drawMountainRange(bctx, 365, 78, '#0b1411', 1.1);
       this.drawMountainRange(bctx, 415, 58, '#08100d', 2.4);
 
-      // 3. Distant Pagoda Silhouettes & Pine Clusters
       this.drawPagodaSilhouette(bctx, 245, 435, 0.85, 5, '#070d0b');
       this.drawPagodaSilhouette(bctx, 1060, 445, 0.62, 4, '#09110e');
       this.drawPineCluster(bctx, 75, 465, 1.0, '#070c0a');
       this.drawPineCluster(bctx, 365, 468, 0.75, '#080e0c');
       this.drawPineCluster(bctx, 1185, 465, 0.9, '#070c0a');
 
-      // 4. Weathered Moss-Covered Terrace Garden Tiles
       const horizonY = 485;
       const floorGrad = bctx.createLinearGradient(0, horizonY, 0, LOGICAL_HEIGHT);
       floorGrad.addColorStop(0, '#0c1411');
@@ -1266,11 +1530,8 @@
       bctx.fillRect(0, horizonY, LOGICAL_WIDTH, LOGICAL_HEIGHT - horizonY);
 
       this.drawTerraceTiles(bctx, horizonY, LOGICAL_HEIGHT, rand);
-
-      // 5. Carved Stone Balustrades
       this.drawStoneBalustrade(bctx, horizonY);
 
-      // 6. Stone Lantern Pillars (Toro)
       this.lanterns.forEach((lantern) => {
         this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
       });
@@ -1557,37 +1818,89 @@
       });
     }
 
+    checkChamberCompletion() {
+      if (this.currentState === GameState.PLAYING && this.abacus.isAllMatched()) {
+        this.session.score += 250 * this.session.level;
+        this.updateHUD();
+        this.setState(GameState.LEVEL_COMPLETE);
+      }
+    }
+
     bindInputEvents() {
-      this.canvas.addEventListener('mousemove', (e) => {
+      this.canvas.style.touchAction = 'none';
+
+      // Unified Pointer Down (Mouse + Touch + Pen)
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (this.currentState !== GameState.PLAYING) return;
+        const pt = this.screenToLogical(e.clientX, e.clientY);
+        const grabbed = this.abacus.handlePointerDown(pt.x, pt.y);
+        if (grabbed) {
+          this.canvas.setPointerCapture(e.pointerId);
+          this.canvas.style.cursor = 'grabbing';
+        }
+      });
+
+      // Unified Pointer Move (Drag Tracking + Hover Reticle)
+      this.canvas.addEventListener('pointermove', (e) => {
         if (this.currentState !== GameState.PLAYING) {
           this.canvas.style.cursor = 'default';
           return;
         }
         const pt = this.screenToLogical(e.clientX, e.clientY);
-        const hovering = this.abacus.handlePointerMove(pt.x, pt.y);
-        this.canvas.style.cursor = hovering ? 'pointer' : 'default';
-      });
-
-      this.canvas.addEventListener('click', (e) => {
-        if (this.currentState !== GameState.PLAYING) return;
-        const pt = this.screenToLogical(e.clientX, e.clientY);
-        const moved = this.abacus.handlePointerClick(pt.x, pt.y);
-
-        if (moved && this.abacus.isAllMatched()) {
-          this.session.score += 250 * this.session.level;
-          this.updateHUD();
-          this.setState(GameState.LEVEL_COMPLETE);
+        const active = this.abacus.handlePointerMove(pt.x, pt.y);
+        if (this.abacus.dragState) {
+          this.canvas.style.cursor = 'grabbing';
+        } else {
+          this.canvas.style.cursor = active ? 'grab' : 'default';
         }
       });
 
+      // Unified Pointer Release / Cancel (Snap to Slot)
+      const endPointerDrag = (e) => {
+        if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+        if (this.currentState !== GameState.PLAYING) return;
+
+        const changed = this.abacus.handlePointerUp();
+        this.canvas.style.cursor = this.abacus.hoveredBead ? 'grab' : 'default';
+
+        if (changed) {
+          this.checkChamberCompletion();
+        }
+      };
+
+      this.canvas.addEventListener('pointerup', endPointerDrag);
+      this.canvas.addEventListener('pointercancel', endPointerDrag);
+
+      // Keyboard Controls: Arrows / WASD + Space / Enter
       window.addEventListener('keydown', (e) => {
         if (this.currentState !== GameState.PLAYING) return;
 
-        if (e.key === '1') {
+        const key = e.key;
+        if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+          e.preventDefault();
+          this.abacus.moveSelectionColumn(-1);
+        } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+          e.preventDefault();
+          this.abacus.moveSelectionColumn(1);
+        } else if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+          e.preventDefault();
+          this.abacus.moveSelectionBead(-1);
+        } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
+          e.preventDefault();
+          this.abacus.moveSelectionBead(1);
+        } else if (key === ' ' || key === 'Enter') {
+          e.preventDefault();
+          const changed = this.abacus.activateSelectedBead();
+          if (changed) {
+            this.checkChamberCompletion();
+          }
+        } else if (key === '1') {
           this.session.score += 250;
           this.updateHUD();
           this.setState(GameState.LEVEL_COMPLETE);
-        } else if (e.key === '2') {
+        } else if (key === '2') {
           this.session.integrity = 0;
           this.updateHUD();
           this.setState(GameState.GAME_OVER);
