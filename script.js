@@ -2,8 +2,8 @@
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
  * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
- * Polarity-Based Spring-Physics Bead Entities, Unified Controls, and
- * Opposite Polarity Pairing & Stable Jade Bridge Mechanics
+ * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
+ * and Ledger Lock Countdown with Psychological Horror Escalation & Stone-Slam Sequence
  */
 
 (function () {
@@ -59,7 +59,7 @@
       this.rodIndex = rodIndex;
       this.deck = deck; // 'HEAVEN' or 'EARTH'
       this.slotIndex = slotIndex;
-      this.beadSlotId = beadSlotId; // 0 = Heaven, 1..4 = Earth row index
+      this.beadSlotId = beadSlotId;
       this.value = value;
       this.polarity = polarity;
 
@@ -82,7 +82,7 @@
       this.dragging = false;
 
       // Stable Jade Bridge & Vulnerability Telemetry
-      this.pairedWith = null; // Reference to partner Bead across neighboring rod
+      this.pairedWith = null;
       this.bridgeId = null;
       this.bridgeLockAnim = 0;
       this.disruptionShake = 0;
@@ -165,7 +165,6 @@
         return;
       }
 
-      // Harmonic Spring Integration: F = -k * x - c * v
       const displacement = this.targetY - this.y;
       const springForce = displacement * this.stiffness;
       const dampingForce = -this.vy * this.damping;
@@ -184,7 +183,7 @@
       }
     }
 
-    render(ctx, rodX, pulsePhase) {
+    render(ctx, rodX, pulsePhase, horrorLevel = 0) {
       const isYin = this.polarity === Polarity.YIN;
       const rx = this.rx;
       const ry = this.ry;
@@ -282,7 +281,7 @@
       ctx.fillStyle = bodyGrad;
       ctx.fill();
 
-      // 4. Crisp Rim Outline (Gold-Jade Clasp Border if Locked in Bridge)
+      // 4. Crisp Rim Outline
       ctx.strokeStyle = this.isLockedInBridge
         ? '#9effd6'
         : this.dragging
@@ -312,11 +311,16 @@
         ctx.stroke();
       }
 
-      // 6. Glowing Polarity Rune & Numerical Value Inscription
+      // 6. Glowing Polarity Rune & Numerical Value Inscription (flickers under high dread)
       const runeChar = isYin ? '陰' : '陽';
       const valLabel = isYin ? `-${this.value}` : `+${this.value}`;
+      const runeFlicker =
+        horrorLevel > 0.15
+          ? 0.65 + 0.35 * Math.sin(this.phase * 19 + this.rodIndex * 3.1)
+          : 1.0;
 
       ctx.save();
+      ctx.globalAlpha = runeFlicker;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.shadowColor = isYin ? 'rgba(60, 255, 230, 0.9)' : 'rgba(255, 145, 70, 0.9)';
@@ -346,7 +350,7 @@
         this.renderBridgeClaspBadge(ctx, cx, cy, ry);
       }
 
-      // 8. Glowing Jade Targeting Reticle when Hovered, Keyboard-Selected, or Dragged
+      // 8. Glowing Jade Targeting Reticle
       if (isFocused) {
         this.renderJadeReticle(ctx, cx, cy, rx, ry, pulsePhase);
       }
@@ -449,38 +453,446 @@
   }
 
   /**
+   * Ledger Lock Scroll & Stone Seal Countdown System
+   * - Renders an ornate ancient parchment scroll and carved obsidian-jade stone seal at the top
+   *   of the viewport that physically rolls shut as time runs out.
+   * - Escalates psychological horror feedback below 40% remaining time (heartbeat pulse,
+   *   crimson/shadow edge vignette, rune flickering, and camera micro-shakes).
+   * - Executes a dramatic stone-slam closure sequence when time expires before transitioning
+   *   to GAME_OVER.
+   */
+  class LedgerLockSystem {
+    constructor() {
+      this.maxDuration = 60.0;
+      this.remaining = 60.0;
+      this.horrorIntensity = 0; // 0 when > 40%, ramps smoothly 0..1 from 40% -> 0%
+      this.heartbeatPhase = 0;
+      this.heartbeatPulse = 0;  // Sharp double-thump impulse [0..1]
+      this.runeFlickerAlpha = 1;
+      this.microShakeX = 0;
+      this.microShakeY = 0;
+
+      // Stone-Slam Failure Sequence State
+      this.isSlamming = false;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+      this.onSlamImpact = null;
+      this.onSlamComplete = null;
+    }
+
+    reset(duration = 60.0) {
+      this.maxDuration = duration;
+      this.remaining = duration;
+      this.horrorIntensity = 0;
+      this.heartbeatPhase = 0;
+      this.heartbeatPulse = 0;
+      this.runeFlickerAlpha = 1;
+      this.microShakeX = 0;
+      this.microShakeY = 0;
+      this.isSlamming = false;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+    }
+
+    get ratio() {
+      return Math.max(0, Math.min(1, this.remaining / this.maxDuration));
+    }
+
+    beginStoneSlam() {
+      if (this.isSlamming) return;
+      this.isSlamming = true;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+    }
+
+    update(dt) {
+      // 1. Dramatic Stone-Slam Sequence when Ledger Locks on Failure
+      if (this.isSlamming) {
+        // Fast accelerating drop (0..0.38s), heavy stone impact shudder, then hold before GAME_OVER
+        this.slamProgress += dt * 1.15;
+
+        if (this.slamProgress >= 0.36 && !this.slamImpactTriggered) {
+          this.slamImpactTriggered = true;
+          if (typeof this.onSlamImpact === 'function') {
+            this.onSlamImpact();
+          }
+        }
+
+        if (this.slamProgress >= 1.0 && !this.slamCompleted) {
+          this.slamCompleted = true;
+          if (typeof this.onSlamComplete === 'function') {
+            this.onSlamComplete();
+          }
+        }
+        return;
+      }
+
+      // 2. Countdown Progression
+      this.remaining = Math.max(0, this.remaining - dt);
+      const r = this.ratio;
+
+      // 3. Psychological Horror Escalation below 40% threshold
+      if (r < 0.4) {
+        this.horrorIntensity = Math.min(1, (0.4 - r) / 0.4);
+      } else {
+        this.horrorIntensity = 0;
+      }
+
+      if (this.horrorIntensity > 0) {
+        // Accelerating Heartbeat Tempo (from ~72 BPM up to ~155 BPM)
+        const beatHz = 1.2 + this.horrorIntensity * 1.4;
+        this.heartbeatPhase = (this.heartbeatPhase + dt * beatHz) % 1.0;
+
+        // Realistic Double-Thump Cardiac Waveform (Lub-Dub)
+        const lub = Math.exp(-Math.pow((this.heartbeatPhase - 0.12) / 0.045, 2));
+        const dub = 0.68 * Math.exp(-Math.pow((this.heartbeatPhase - 0.28) / 0.045, 2));
+        this.heartbeatPulse = Math.max(lub, dub) * this.horrorIntensity;
+
+        // Erratic Eerie Rune Flickering
+        const flickerNoise =
+          Math.sin(this.heartbeatPhase * 47.0) * Math.cos(this.remaining * 31.0);
+        if (flickerNoise > 0.68 - this.horrorIntensity * 0.35) {
+          this.runeFlickerAlpha = 0.25 + Math.random() * 0.45;
+        } else {
+          this.runeFlickerAlpha = 1.0 - this.horrorIntensity * 0.15;
+        }
+
+        // Faint Camera Micro-Shakes (amplified on each heartbeat thump)
+        const shakeMag = (0.45 + this.horrorIntensity * 1.65) * (0.35 + this.heartbeatPulse * 1.4);
+        this.microShakeX = (Math.random() - 0.5) * 2 * shakeMag;
+        this.microShakeY = (Math.random() - 0.5) * 2 * shakeMag;
+      } else {
+        this.heartbeatPulse = 0;
+        this.runeFlickerAlpha = 1.0;
+        this.microShakeX = 0;
+        this.microShakeY = 0;
+      }
+
+      // 4. Trigger Stone-Slam Lockout at 0.0s
+      if (this.remaining <= 0 && !this.isSlamming) {
+        this.beginStoneSlam();
+      }
+    }
+
+    /**
+     * Renders the Ancient Scroll & Carved Stone Seal Ledger Timer Bar above the Abacus.
+     */
+    renderScrollBar(ctx, abacusY) {
+      const trackWidth = 640;
+      const trackHeight = 26;
+      const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
+      const trackY = abacusY - 46;
+
+      const r = this.ratio;
+      const dread = this.horrorIntensity;
+      const pulseScale = 1 + this.heartbeatPulse * 0.035;
+
+      ctx.save();
+
+      // Subtle Heartbeat Scale Pulse when under 40%
+      if (dread > 0) {
+        ctx.translate(LOGICAL_WIDTH / 2, trackY + trackHeight / 2);
+        ctx.scale(pulseScale, pulseScale);
+        ctx.translate(-LOGICAL_WIDTH / 2, -(trackY + trackHeight / 2));
+      }
+
+      // 1. Recessed Obsidian Stone Scroll Trough
+      ctx.fillStyle = '#070c0a';
+      ctx.fillRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
+
+      ctx.strokeStyle =
+        dread > 0
+          ? `rgba(217, 78, 78, ${(0.55 + this.heartbeatPulse * 0.45).toFixed(3)})`
+          : 'rgba(200, 169, 98, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
+
+      // 2. Unrolled Ancient Parchment / Jade Scroll Strip (shrinks from right as scroll rolls shut)
+      const openWidth = Math.max(0, trackWidth * r);
+      if (openWidth > 0) {
+        const scrollGrad = ctx.createLinearGradient(trackX, trackY, trackX + openWidth, trackY);
+        if (dread > 0) {
+          scrollGrad.addColorStop(0.0, '#2e1111');
+          scrollGrad.addColorStop(0.65, '#6e1d1d');
+          scrollGrad.addColorStop(1.0, '#d94e4e');
+        } else {
+          scrollGrad.addColorStop(0.0, '#133327');
+          scrollGrad.addColorStop(0.7, '#22664c');
+          scrollGrad.addColorStop(1.0, '#2ee59d');
+        }
+        ctx.fillStyle = scrollGrad;
+        ctx.fillRect(trackX, trackY, openWidth, trackHeight);
+
+        // Etched Imperial Ledger Tally Marks & Flickering Runes along the Scroll
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(trackX, trackY, openWidth, trackHeight);
+        ctx.clip();
+
+        ctx.globalAlpha = this.runeFlickerAlpha;
+        ctx.strokeStyle =
+          dread > 0 ? 'rgba(255, 175, 155, 0.25)' : 'rgba(158, 255, 214, 0.22)';
+        ctx.lineWidth = 1;
+        for (let gx = trackX + 24; gx < trackX + trackWidth; gx += 24) {
+          ctx.beginPath();
+          ctx.moveTo(gx, trackY + 2);
+          ctx.lineTo(gx, trackY + trackHeight - 2);
+          ctx.stroke();
+        }
+
+        ctx.font = '700 12px serif';
+        ctx.fillStyle = dread > 0 ? 'rgba(255, 210, 195, 0.45)' : 'rgba(200, 255, 230, 0.35)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const scrollChant = '天干地支 • 陰陽平衡 • 算盤封印 • 命數將盡 • 因果簿鎖 • ';
+        ctx.fillText(scrollChant.repeat(3), trackX + 10, trackY + trackHeight * 0.5 + 1);
+        ctx.restore();
+      }
+
+      // 3. Closed Obsidian-Stone Seal Shadow on the Rolled-Shut Right Side
+      const closedX = trackX + openWidth;
+      const closedW = trackWidth - openWidth;
+      if (closedW > 0) {
+        ctx.fillStyle = 'rgba(4, 7, 6, 0.92)';
+        ctx.fillRect(closedX, trackY, closedW, trackHeight);
+      }
+
+      // 4. Left Anchor Jade Roller Finial
+      this.drawScrollRoller(ctx, trackX - 8, trackY - 5, 12, trackHeight + 10, false, dread);
+
+      // 5. Moving Stone Seal Roller Clasp (slides left as the scroll closes)
+      const rollerX = trackX + openWidth - 6;
+      this.drawScrollRoller(ctx, rollerX, trackY - 6, 14, trackHeight + 12, true, dread);
+
+      // 6. Crisp Ledger Lock Countdown Readout
+      ctx.save();
+      ctx.globalAlpha = dread > 0 ? Math.max(0.55, this.runeFlickerAlpha) : 1.0;
+      ctx.font = '700 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = dread > 0 ? '#ffb8a8' : '#e2ece8';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+      ctx.shadowBlur = 5;
+
+      const statusText =
+        dread > 0
+          ? `⚠ LEDGER SEAL CLOSING: ${this.remaining.toFixed(1)}s ⚠`
+          : `IMPERIAL LEDGER SEAL  •  ${this.remaining.toFixed(1)}s`;
+      ctx.fillText(statusText, LOGICAL_WIDTH / 2, trackY - 12);
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    drawScrollRoller(ctx, x, y, w, h, isSealClasp, dread) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(x, y, x + w, y);
+      grad.addColorStop(0.0, '#182420');
+      grad.addColorStop(0.45, isSealClasp ? '#d6b66b' : '#426b5c');
+      grad.addColorStop(1.0, '#0d1412');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = dread > 0 && isSealClasp ? '#ff6b6b' : '#060a08';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x, y, w, h);
+
+      if (isSealClasp) {
+        // Glowing Cinnabar/Jade Wax Seal Emblem ('封' = Seal/Lock)
+        const midX = x + w * 0.5;
+        const midY = y + h * 0.5;
+        ctx.fillStyle = dread > 0 ? '#b82525' : '#145940';
+        ctx.beginPath();
+        ctx.arc(midX, midY, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = dread > 0 ? '#ff9c8a' : '#2ee59d';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.font = '700 10px serif';
+        ctx.fillStyle = '#fff2d6';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('封', midX, midY + 0.5);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * Renders psychological horror escalation overlays when timer < 40%:
+     * - Crimson & creeping shadow screen-edge vignettes
+     * - Heartbeat pulse flash waves
+     * - Eerie flickering edge rune wards
+     */
+    renderHorrorAtmosphere(ctx) {
+      if (this.horrorIntensity <= 0 && !this.isSlamming) return;
+
+      const dread = this.isSlamming ? 1.0 : this.horrorIntensity;
+      const pulse = this.heartbeatPulse;
+
+      ctx.save();
+
+      // 1. Creeping Abyssal Shadow & Crimson Edge Vignette
+      const innerRadius = LOGICAL_WIDTH * (0.36 - dread * 0.14 - pulse * 0.04);
+      const outerRadius = LOGICAL_WIDTH * 0.72;
+
+      const vig = ctx.createRadialGradient(
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        Math.max(40, innerRadius),
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        outerRadius
+      );
+
+      const crimsonAlpha = (dread * 0.34 + pulse * 0.28).toFixed(3);
+      const shadowAlpha = (0.45 + dread * 0.45).toFixed(3);
+
+      vig.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(0.55, `rgba(110, 14, 18, ${(crimsonAlpha * 0.55).toFixed(3)})`);
+      vig.addColorStop(0.85, `rgba(155, 22, 26, ${crimsonAlpha})`);
+      vig.addColorStop(1.0, `rgba(4, 3, 4, ${shadowAlpha})`);
+
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      // 2. Eerie Flickering Cursed Seal Runes Along Left & Right Screen Margins
+      const runeAlpha = (dread * 0.42 * this.runeFlickerAlpha + pulse * 0.2).toFixed(3);
+      ctx.font = '700 26px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(225, 65, 65, ${runeAlpha})`;
+      ctx.shadowColor = 'rgba(225, 45, 45, 0.85)';
+      ctx.shadowBlur = 14;
+
+      const leftRunes = ['封', '印', '絶', '命', '終'];
+      const rightRunes = ['簿', '鎖', '業', '罰', '滅'];
+
+      for (let i = 0; i < leftRunes.length; i++) {
+        const ry = 155 + i * 105;
+        ctx.fillText(leftRunes[i], 38, ry);
+        ctx.fillText(rightRunes[i], LOGICAL_WIDTH - 38, ry);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * Renders two massive carved obsidian-jade monolith slabs slamming shut from top and bottom
+     * when the Ledger locks before all columns match their target sums.
+     */
+    renderStoneSlamOverlay(ctx) {
+      if (!this.isSlamming) return;
+
+      // Fast cubic-in drop from 0..0.36, then locked shut with slight rebound settle
+      const dropPhase = Math.min(1, this.slamProgress / 0.36);
+      const easedDrop = Math.pow(dropPhase, 3);
+      const halfHeight = LOGICAL_HEIGHT / 2;
+      const slabOffset = (1 - easedDrop) * halfHeight;
+
+      const topSlabBottom = halfHeight - slabOffset;
+      const bottomSlabTop = halfHeight + slabOffset;
+
+      ctx.save();
+
+      // Top Monolith Slab
+      const topGrad = ctx.createLinearGradient(0, topSlabBottom - halfHeight, 0, topSlabBottom);
+      topGrad.addColorStop(0.0, '#050807');
+      topGrad.addColorStop(0.85, '#0d1714');
+      topGrad.addColorStop(1.0, '#182b24');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, topSlabBottom - halfHeight, LOGICAL_WIDTH, halfHeight);
+
+      // Bottom Monolith Slab
+      const botGrad = ctx.createLinearGradient(0, bottomSlabTop, 0, bottomSlabTop + halfHeight);
+      botGrad.addColorStop(0.0, '#182b24');
+      botGrad.addColorStop(0.15, '#0d1714');
+      botGrad.addColorStop(1.0, '#050807');
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, halfHeight);
+
+      // Chiseled Gold & Crimson Seam Edges
+      ctx.fillStyle = '#c8a962';
+      ctx.fillRect(0, topSlabBottom - 5, LOGICAL_WIDTH, 5);
+      ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, 5);
+
+      // Impact Flash & Imperial '封印' (SEALED) Stamp upon Collision
+      if (this.slamImpactTriggered) {
+        const postImpact = Math.min(1, (this.slamProgress - 0.36) / 0.64);
+        const flashAlpha = Math.max(0, 1 - postImpact * 2.5);
+
+        if (flashAlpha > 0) {
+          ctx.fillStyle = `rgba(217, 78, 78, ${(flashAlpha * 0.55).toFixed(3)})`;
+          ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        }
+
+        // Central Crimson-Gold Seal Medallion
+        const cx = LOGICAL_WIDTH / 2;
+        const cy = LOGICAL_HEIGHT / 2;
+
+        ctx.save();
+        ctx.fillStyle = '#090e0c';
+        ctx.strokeStyle = '#d94e4e';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = 'rgba(217, 78, 78, 0.9)';
+        ctx.shadowBlur = 24;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 64);
+        ctx.lineTo(cx + 64, cy);
+        ctx.lineTo(cx, cy + 64);
+        ctx.lineTo(cx - 64, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 34px serif';
+        ctx.fillStyle = '#ff6b6b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('封印', cx, cy + 2);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Modular Jade-Tablet Abacus Assembly
-   * Includes Opposite Polarity Pairing & Stable Jade Bridge detection:
-   * - Adjacent opposite-polarity beads (Yin + Yang) aligned on the same horizontal row
-   *   and active state fuse into a Stable Jade Bridge.
-   * - Paired beads resist Void Tremor disruptions and award stability score & integrity bonuses.
    */
   class JadeAbacus {
     constructor(options = {}) {
       this.columns = options.columns || 9;
       this.width = options.width || 920;
-      this.height = options.height || 505;
+      this.height = options.height || 485;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 24;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 42;
 
       // Internal Structural Geometry
       this.frameThickness = 24;
-      this.headerHeight = 52;
-      this.footerHeight = 46;
+      this.headerHeight = 50;
+      this.footerHeight = 44;
       this.beamThickness = 14;
 
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 106;
+      this.beamY = this.innerTop + 102;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
       // Bead Dimensions
       this.beadRx = 27;
-      this.beadRy = 14;
-      this.beadStep = 33;
+      this.beadRy = 13.5;
+      this.beadStep = 32;
 
       // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
@@ -559,14 +971,14 @@
     }
 
     getHeavenRestY(active) {
-      const topLimit = this.innerTop + this.beadRy + 12;
+      const topLimit = this.innerTop + this.beadRy + 11;
       const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 5;
       return active ? beamLimit : topLimit;
     }
 
     getEarthRestY(beadIndex, active) {
       const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 6;
-      const bottomLimit = this.innerBottom - this.beadRy - 12;
+      const bottomLimit = this.innerBottom - this.beadRy - 11;
       if (active) {
         return beamLimit + beadIndex * this.beadStep;
       }
@@ -624,7 +1036,6 @@
       this.bridges = [];
       this.floatingNotices = [];
 
-      // Step 1: Assign opposite-leaning polarities on adjacent columns to encourage bridge crafting
       this.rods.forEach((rod, cIdx) => {
         const preferYang = cIdx % 2 === 0;
         rod.heavenBead.polarity =
@@ -664,15 +1075,13 @@
         });
       });
 
-      // Step 2: Generate a solvable solution state with at least 1-2 natural Stable Jade Bridges
       const solutionStates = this.rods.map(() => ({
         heaven: rand() < 0.5,
         earthCount: 1 + Math.floor(rand() * 3)
       }));
 
-      // Force at least two adjacent columns to share an aligned opposite-polarity active row
       const bridgeCol = Math.min(this.columns - 2, 1 + Math.floor(rand() * (this.columns - 3)));
-      const sharedRow = 0; // Top Earth bead row
+      const sharedRow = 0;
       if (
         this.rods[bridgeCol].earthBeads[sharedRow].polarity !==
         this.rods[bridgeCol + 1].earthBeads[sharedRow].polarity
@@ -749,15 +1158,6 @@
       return this.rods.every((r) => r.isMatched);
     }
 
-    // -------------------------------------------------------------------------
-    // Opposite Polarity Pairing & Stable Jade Bridge Mechanics
-    // -------------------------------------------------------------------------
-
-    /**
-     * Scans horizontally adjacent nodes on the same bead row (slot 0..4).
-     * When an active Yin (Cyan) bead and an active Yang (Crimson) bead sit side-by-side
-     * on neighboring rods, locks them into a Stable Jade Bridge.
-     */
     evaluateStableBridges() {
       let newlyFormedCount = 0;
 
@@ -783,7 +1183,7 @@
             leftBead.impactPulse = 1.0;
             rightBead.impactPulse = 1.0;
 
-            const bridge = {
+            this.bridges.push({
               id: bridgeId,
               row,
               leftRodIndex: c,
@@ -792,8 +1192,7 @@
               rightBead,
               pulse: 0,
               formationFlash: 1.0
-            };
-            this.bridges.push(bridge);
+            });
             newlyFormedCount++;
 
             const midX = (leftRod.x + rightRod.x) * 0.5;
@@ -812,17 +1211,11 @@
       return newlyFormedCount;
     }
 
-    /**
-     * Triggers an Imperial Void Tremor across the abacus:
-     * - Paired beads locked in a Stable Jade Bridge resist disruption completely!
-     * - Unpaired active beads are vulnerable and can be knocked out of position.
-     */
     triggerVoidDisruption() {
       let disruptedCount = 0;
       let resistedCount = 0;
 
       this.rods.forEach((rod) => {
-        // Check Heaven bead
         const hb = rod.heavenBead;
         if (hb.active) {
           if (hb.isLockedInBridge) {
@@ -835,7 +1228,6 @@
           }
         }
 
-        // Check Earth beads from bottom-most active up so contiguous stacking stays valid
         for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
           const eb = rod.earthBeads[b];
           if (eb.active) {
@@ -843,7 +1235,6 @@
               eb.resistFlash = 1.0;
               resistedCount++;
             } else {
-              // Only dislodge if no locked bridge bead sits below it holding the stack
               const supportedByLockedBelow = rod.earthBeads
                 .slice(b + 1)
                 .some((lower) => lower.isLockedInBridge);
@@ -878,13 +1269,6 @@
           `VOID TREMOR DISLODGED ${disruptedCount} UNPAIRED BEAD${disruptedCount > 1 ? 'S' : ''}!`,
           '#ff7b54'
         );
-      } else if (resistedCount === 0) {
-        this.spawnFloatingNotice(
-          LOGICAL_WIDTH / 2,
-          this.innerTop + 26,
-          'VOID TREMOR PASSED (NO ACTIVE BEADS)',
-          '#c8a962'
-        );
       }
 
       if (typeof this.onDisruptionResult === 'function') {
@@ -894,9 +1278,6 @@
       return { disruptedCount, resistedCount };
     }
 
-    /**
-     * Toggles a bead (or soroban Earth bead stack) while respecting Stable Jade Bridge locks.
-     */
     toggleBead(rodIndex, beadIndex) {
       const rod = this.rods[rodIndex];
       if (!rod) return false;
@@ -936,7 +1317,6 @@
           }
         }
       } else {
-        // Prevent retracting an Earth bead if a locked bridge bead depends on it below
         const lockedBelow = rod.earthBeads
           .slice(earthIdx + 1)
           .some((lower) => lower.isLockedInBridge);
@@ -959,10 +1339,6 @@
       return true;
     }
 
-    // -------------------------------------------------------------------------
-    // Keyboard Navigation & Action Controls
-    // -------------------------------------------------------------------------
-
     moveSelectionColumn(delta) {
       this.selectedRodIndex =
         (this.selectedRodIndex + delta + this.columns) % this.columns;
@@ -980,10 +1356,6 @@
       return this.toggleBead(this.selectedRodIndex, this.selectedBeadIndex);
     }
 
-    // -------------------------------------------------------------------------
-    // Pointer / Touch Click-and-Drag Controls with Discrete Slot Snapping
-    // -------------------------------------------------------------------------
-
     handlePointerDown(px, py) {
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
@@ -994,7 +1366,6 @@
             this.selectedBeadIndex = b;
             this.syncSelectionFlags();
 
-            // Locked bridge beads resist manual dragging with tactile feedback
             if (bead.isLockedInBridge) {
               bead.resistFlash = 1.0;
               bead.disruptionShake = 0.55;
@@ -1002,7 +1373,6 @@
               return false;
             }
 
-            // Prevent dragging an Earth bead downward if a locked bridge bead sits below it
             if (b > 0 && bead.active) {
               const lockedBelow = rod.earthBeads
                 .slice(b)
@@ -1167,7 +1537,6 @@
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
 
-      // Update Stable Jade Bridge animations
       for (let i = 0; i < this.bridges.length; i++) {
         const br = this.bridges[i];
         br.pulse += dt * 4.2;
@@ -1176,7 +1545,6 @@
         }
       }
 
-      // Advance tactile snap ripples
       for (let i = this.snapRipples.length - 1; i >= 0; i--) {
         this.snapRipples[i].progress += dt * 3.8;
         if (this.snapRipples[i].progress >= 1) {
@@ -1184,7 +1552,6 @@
         }
       }
 
-      // Advance floating status notices
       for (let i = this.floatingNotices.length - 1; i >= 0; i--) {
         const n = this.floatingNotices[i];
         n.y -= 26 * dt;
@@ -1195,7 +1562,7 @@
       }
     }
 
-    render(ctx) {
+    render(ctx, horrorLevel = 0, runeFlickerAlpha = 1.0) {
       ctx.save();
 
       // 1. Drop Shadow
@@ -1221,9 +1588,9 @@
         this.innerBottom - this.innerTop
       );
 
-      this.renderBackplateEtchings(ctx);
+      this.renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha);
 
-      // 3. Per-Column Resonance Aura, Selected Column Track Highlight & Vertical Rods
+      // 3. Per-Column Resonance Aura & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
 
       // 4. Discrete Slot Magnetic Snap Guides during Drag
@@ -1233,10 +1600,10 @@
       this.renderSnapRipples(ctx);
 
       // 6. Carved Nephrite Jade Outer Frame
-      this.renderCarvedJadeFrame(ctx);
+      this.renderCarvedJadeFrame(ctx, horrorLevel, runeFlickerAlpha);
 
       // 7. Top Target Sum Display Tablet
-      this.renderTargetSumHeader(ctx);
+      this.renderTargetSumHeader(ctx, horrorLevel, runeFlickerAlpha);
 
       // 8. Bottom Real-Time Current Column Sum Display
       this.renderCurrentSumFooter(ctx);
@@ -1244,22 +1611,18 @@
       // 9. Central Horizontal Reckoning Bar
       this.renderReckoningBar(ctx);
 
-      // 10. Stable Jade Bridges (Glowing Energy Beams & Stone Locks between Paired Beads)
+      // 10. Stable Jade Bridges
       this.renderStableBridges(ctx);
 
-      // 11. Interactive Yin/Yang Bead Entities + Glowing Jade Reticle
-      this.renderAllBeads(ctx);
+      // 11. Interactive Yin/Yang Bead Entities
+      this.renderAllBeads(ctx, horrorLevel);
 
-      // 12. Floating Bridge & Disruption Telemetry Notices
+      // 12. Floating Notices
       this.renderFloatingNotices(ctx);
 
       ctx.restore();
     }
 
-    /**
-     * Renders an animated glowing energy beam and carved stone lock connecting
-     * each paired Yin (Cyan) and Yang (Crimson) bead across adjacent rods.
-     */
     renderStableBridges(ctx) {
       if (this.bridges.length === 0) return;
 
@@ -1278,7 +1641,6 @@
         const leftColor = leftIsYin ? 'rgba(46, 229, 215, 0.95)' : 'rgba(255, 118, 64, 0.95)';
         const rightColor = leftIsYin ? 'rgba(255, 118, 64, 0.95)' : 'rgba(46, 229, 215, 0.95)';
 
-        // 1. Wide Outer Jade-Gold Resonance Beam
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         const beamAura = ctx.createLinearGradient(x1, y1, x2, y2);
@@ -1299,7 +1661,6 @@
         ctx.stroke();
         ctx.restore();
 
-        // 2. Carved Obsidian-Jade Stone Lock Bar Connecting Inner Bead Edges
         const lockLeft = x1 + this.beadRx - 4;
         const lockRight = x2 - this.beadRx + 4;
         const lockWidth = Math.max(10, lockRight - lockLeft);
@@ -1311,7 +1672,6 @@
         ctx.fillRect(lockLeft, midY - lockHeight / 2, lockWidth, lockHeight);
         ctx.strokeRect(lockLeft, midY - lockHeight / 2, lockWidth, lockHeight);
 
-        // 3. Animated Dual-Polarity Plasma Filaments Flowing Between Beads
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         ctx.strokeStyle = '#d6fff0';
@@ -1328,7 +1688,6 @@
         }
         ctx.stroke();
 
-        // Traveling Harmony Spark
         const sparkT = 0.5 + 0.42 * Math.sin(br.pulse * 1.3);
         const sparkX = x1 + (x2 - x1) * sparkT;
         const sparkY = y1 + (y2 - y1) * sparkT;
@@ -1338,7 +1697,6 @@
         ctx.fill();
         ctx.restore();
 
-        // 4. Central Imperial Jade-Gold Lock Medallion ('合' = Harmony/Union)
         ctx.save();
         ctx.fillStyle = '#142e24';
         ctx.strokeStyle = '#2ee59d';
@@ -1383,12 +1741,15 @@
       ctx.restore();
     }
 
-    renderBackplateEtchings(ctx) {
+    renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha) {
       ctx.save();
       const centerX = this.x + this.width / 2;
       const centerY = (this.innerTop + this.innerBottom) / 2;
 
-      ctx.strokeStyle = 'rgba(46, 229, 157, 0.05)';
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(217, 78, 78, ${(0.05 + horrorLevel * 0.08 * runeFlickerAlpha).toFixed(3)})`
+          : 'rgba(46, 229, 157, 0.05)';
       ctx.lineWidth = 1.5;
       [75, 130, 185].forEach((r) => {
         ctx.beginPath();
@@ -1400,10 +1761,13 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       this.rods.forEach((rod) => {
-        ctx.fillStyle =
-          rod.matchGlow > 0.05
-            ? `rgba(46, 229, 157, ${(0.08 + rod.matchGlow * 0.14).toFixed(3)})`
-            : 'rgba(118, 145, 134, 0.07)';
+        if (rod.matchGlow > 0.05) {
+          ctx.fillStyle = `rgba(46, 229, 157, ${(0.08 + rod.matchGlow * 0.14).toFixed(3)})`;
+        } else if (horrorLevel > 0) {
+          ctx.fillStyle = `rgba(225, 85, 85, ${(0.08 + horrorLevel * 0.14 * runeFlickerAlpha).toFixed(3)})`;
+        } else {
+          ctx.fillStyle = 'rgba(118, 145, 134, 0.07)';
+        }
         ctx.fillText(rod.rune, rod.x, (this.innerTop + this.beamY) * 0.5);
       });
 
@@ -1522,7 +1886,7 @@
       ctx.restore();
     }
 
-    renderCarvedJadeFrame(ctx) {
+    renderCarvedJadeFrame(ctx, horrorLevel, runeFlickerAlpha) {
       ctx.save();
 
       ctx.beginPath();
@@ -1551,12 +1915,15 @@
 
       ctx.drawImage(this.veinTexture, this.x, this.y);
 
-      ctx.strokeStyle = 'rgba(125, 245, 192, 0.35)';
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(217, 78, 78, ${(0.35 + horrorLevel * 0.45 * runeFlickerAlpha).toFixed(3)})`
+          : 'rgba(125, 245, 192, 0.35)';
       ctx.lineWidth = 2;
       this.roundRectPath(ctx, this.x + 1, this.y + 1, this.width - 2, this.height - 2, 11);
       ctx.stroke();
 
-      this.renderFrameEtchedRunes(ctx);
+      this.renderFrameEtchedRunes(ctx, horrorLevel, runeFlickerAlpha);
 
       ctx.restore();
 
@@ -1594,10 +1961,13 @@
       this.renderCornerMounts(ctx);
     }
 
-    renderFrameEtchedRunes(ctx) {
-      const glowPulse = 0.45 + Math.sin(this.pulsePhase) * 0.18;
+    renderFrameEtchedRunes(ctx, horrorLevel, runeFlickerAlpha) {
+      const glowPulse = (0.45 + Math.sin(this.pulsePhase) * 0.18) * runeFlickerAlpha;
       ctx.save();
-      ctx.strokeStyle = `rgba(46, 229, 157, ${glowPulse.toFixed(3)})`;
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(225, 78, 78, ${Math.min(1, glowPulse + horrorLevel * 0.35).toFixed(3)})`
+          : `rgba(46, 229, 157, ${glowPulse.toFixed(3)})`;
       ctx.lineWidth = 1;
 
       const leftMid = this.x + this.frameThickness * 0.5;
@@ -1609,7 +1979,10 @@
         ctx.stroke();
 
         for (let py = this.y + 75; py <= this.y + this.height - 75; py += 64) {
-          ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse * 0.85).toFixed(3)})`;
+          ctx.fillStyle =
+            horrorLevel > 0
+              ? `rgba(225, 78, 78, ${(glowPulse * 0.95).toFixed(3)})`
+              : `rgba(46, 229, 157, ${(glowPulse * 0.85).toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(mx, py - 6);
           ctx.lineTo(mx + 4, py);
@@ -1622,11 +1995,14 @@
 
       const bottomMidY = this.y + this.height - this.frameThickness * 0.5;
       ctx.font = '600 11px monospace';
-      ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
+      ctx.fillStyle =
+        horrorLevel > 0
+          ? `rgba(255, 145, 130, ${Math.min(1, glowPulse + 0.25).toFixed(3)})`
+          : `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `❖  PAIR ADJACENT 陰+陽 ON SAME ROW FOR STABLE BRIDGE (${this.bridges.length} ACTIVE)  •  [T] VOID TREMOR  ❖`,
+        `❖  PAIR ADJACENT 陰+陽 FOR STABLE BRIDGE (${this.bridges.length} LOCKED)  •  [T] VOID TREMOR  ❖`,
         this.x + this.width / 2,
         bottomMidY
       );
@@ -1676,7 +2052,7 @@
       ctx.restore();
     }
 
-    renderTargetSumHeader(ctx) {
+    renderTargetSumHeader(ctx, horrorLevel, runeFlickerAlpha) {
       const headerTop = this.y + this.frameThickness - 4;
       const headerHeight = this.headerHeight;
 
@@ -1693,7 +2069,7 @@
       ctx.fillRect(this.innerLeft, this.innerTop - 4, this.innerRight - this.innerLeft, 4);
 
       const slotW = 62;
-      const slotH = 42;
+      const slotH = 40;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -1728,6 +2104,9 @@
 
         const numeral = IMPERIAL_DIGITS[absTarget] || '零';
         ctx.save();
+        if (!matched && horrorLevel > 0) {
+          ctx.globalAlpha = runeFlickerAlpha;
+        }
         ctx.font = '700 18px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1769,7 +2148,7 @@
       ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, 3);
 
       const slotW = 62;
-      const slotH = 34;
+      const slotH = 32;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -1864,7 +2243,7 @@
       ctx.restore();
     }
 
-    renderAllBeads(ctx) {
+    renderAllBeads(ctx, horrorLevel) {
       const overlayBeads = [];
 
       for (let c = 0; c < this.rods.length; c++) {
@@ -1874,14 +2253,14 @@
           if (bead.hover || bead.selected || bead.dragging) {
             overlayBeads.push({ bead, rodX: rod.x });
           } else {
-            bead.render(ctx, rod.x, this.pulsePhase);
+            bead.render(ctx, rod.x, this.pulsePhase, horrorLevel);
           }
         }
       }
 
       for (let i = 0; i < overlayBeads.length; i++) {
         const { bead, rodX } = overlayBeads[i];
-        bead.render(ctx, rodX, this.pulsePhase);
+        bead.render(ctx, rodX, this.pulsePhase, horrorLevel);
       }
     }
 
@@ -1923,13 +2302,24 @@
         integrity: 100
       };
 
-      // Periodic Void Tremor Timer (Tests Bridge Stability vs Unpaired Vulnerability)
+      // Periodic Void Tremor Timer
       this.voidTremorTimer = 18.0;
       this.voidTremorInterval = 18.0;
       this.screenShake = 0;
 
+      // Ledger Lock Countdown & Psychological Horror Escalation System
+      this.ledger = new LedgerLockSystem();
+      this.ledger.onSlamImpact = () => {
+        this.screenShake = 1.65;
+        this.session.integrity = 0;
+        this.updateHUD();
+      };
+      this.ledger.onSlamComplete = () => {
+        this.setState(GameState.GAME_OVER);
+      };
+
       // Core Jade-Tablet Abacus Instance
-      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 505 });
+      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 485 });
 
       // Wire Strategic Bridge & Disruption Callbacks
       this.abacus.onBridgeFormed = (newCount) => {
@@ -1947,8 +2337,8 @@
           this.session.score += resistedCount * 25;
         }
         this.updateHUD();
-        if (this.session.integrity <= 0) {
-          this.setState(GameState.GAME_OVER);
+        if (this.session.integrity <= 0 && !this.ledger.isSlamming) {
+          this.ledger.beginStoneSlam();
         }
       };
 
@@ -2335,6 +2725,11 @@
       }
     }
 
+    getChamberDuration(level) {
+      // Slightly tighter Ledger Lock countdown on deeper chambers (65s -> 45s)
+      return Math.max(45, 70 - level * 5);
+    }
+
     bindUIEvents() {
       document.getElementById('btn-start').addEventListener('click', () => {
         this.resetSession();
@@ -2345,6 +2740,7 @@
         if (this.session.level < this.session.maxLevels) {
           this.session.level += 1;
           this.voidTremorTimer = this.voidTremorInterval;
+          this.ledger.reset(this.getChamberDuration(this.session.level));
           this.abacus.loadChamberCipher(this.session.level);
           this.setState(GameState.PLAYING);
         } else {
@@ -2364,10 +2760,14 @@
     }
 
     checkChamberCompletion() {
-      if (this.currentState === GameState.PLAYING && this.abacus.isAllMatched()) {
-        // Stability bonus awarded for active Stable Jade Bridges at chamber seal
+      if (
+        this.currentState === GameState.PLAYING &&
+        !this.ledger.isSlamming &&
+        this.abacus.isAllMatched()
+      ) {
         const bridgeBonus = this.abacus.bridges.length * 100;
-        this.session.score += 250 * this.session.level + bridgeBonus;
+        const timeBonus = Math.ceil(this.ledger.remaining) * 5;
+        this.session.score += 250 * this.session.level + bridgeBonus + timeBonus;
         this.updateHUD();
         this.setState(GameState.LEVEL_COMPLETE);
       }
@@ -2377,7 +2777,7 @@
       this.canvas.style.touchAction = 'none';
 
       this.canvas.addEventListener('pointerdown', (e) => {
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
         const pt = this.screenToLogical(e.clientX, e.clientY);
         const grabbed = this.abacus.handlePointerDown(pt.x, pt.y);
         if (grabbed) {
@@ -2387,7 +2787,7 @@
       });
 
       this.canvas.addEventListener('pointermove', (e) => {
-        if (this.currentState !== GameState.PLAYING) {
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) {
           this.canvas.style.cursor = 'default';
           return;
         }
@@ -2404,7 +2804,7 @@
         if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
 
         const changed = this.abacus.handlePointerUp();
         this.canvas.style.cursor = this.abacus.hoveredBead ? 'grab' : 'default';
@@ -2418,7 +2818,7 @@
       this.canvas.addEventListener('pointercancel', endPointerDrag);
 
       window.addEventListener('keydown', (e) => {
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
 
         const key = e.key;
         if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
@@ -2448,9 +2848,8 @@
           this.updateHUD();
           this.setState(GameState.LEVEL_COMPLETE);
         } else if (key === '2') {
-          this.session.integrity = 0;
-          this.updateHUD();
-          this.setState(GameState.GAME_OVER);
+          this.ledger.remaining = 0;
+          this.ledger.beginStoneSlam();
         }
       });
     }
@@ -2461,6 +2860,7 @@
       this.session.integrity = 100;
       this.voidTremorTimer = this.voidTremorInterval;
       this.screenShake = 0;
+      this.ledger.reset(this.getChamberDuration(1));
       this.abacus.loadChamberCipher(1);
       this.updateHUD();
     }
@@ -2561,13 +2961,15 @@
       }
 
       if (this.currentState === GameState.PLAYING) {
+        this.ledger.update(dt);
         this.abacus.update(dt);
 
-        // Periodic Void Tremor countdown
-        this.voidTremorTimer -= dt;
-        if (this.voidTremorTimer <= 0) {
-          this.voidTremorTimer = this.voidTremorInterval;
-          this.abacus.triggerVoidDisruption();
+        if (!this.ledger.isSlamming) {
+          this.voidTremorTimer -= dt;
+          if (this.voidTremorTimer <= 0) {
+            this.voidTremorTimer = this.voidTremorInterval;
+            this.abacus.triggerVoidDisruption();
+          }
         }
       }
     }
@@ -2576,12 +2978,16 @@
       const ctx = this.ctx;
       ctx.save();
 
+      // Combine Impact Screen Shake with Psychological Horror Camera Micro-Shakes
+      let shakeX = this.ledger.microShakeX;
+      let shakeY = this.ledger.microShakeY;
       if (this.screenShake > 0) {
         const mag = this.screenShake * 6;
-        ctx.translate(
-          (Math.random() - 0.5) * mag * 2,
-          (Math.random() - 0.5) * mag * 2
-        );
+        shakeX += (Math.random() - 0.5) * mag * 2;
+        shakeY += (Math.random() - 0.5) * mag * 2;
+      }
+      if (shakeX !== 0 || shakeY !== 0) {
+        ctx.translate(shakeX, shakeY);
       }
 
       // 1. Pre-baked Imperial Terrace Gardens Backdrop
@@ -2593,46 +2999,26 @@
       // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Active Gameplay Jade-Tablet Abacus & Void Tremor Gauge
+      // 4. Active Gameplay Jade-Tablet Abacus & Ledger Lock Scroll Bar
       if (this.currentState === GameState.PLAYING) {
-        this.abacus.render(ctx);
-        this.renderVoidTremorBar(ctx);
+        this.abacus.render(
+          ctx,
+          this.ledger.horrorIntensity,
+          this.ledger.runeFlickerAlpha
+        );
+        this.ledger.renderScrollBar(ctx, this.abacus.y);
       }
 
-      // 5. Foreground Firefly & Ash Particles + Vignette
+      // 5. Foreground Firefly & Ash Particles + Base Vignette
       this.renderParticles(ctx);
       this.renderVignette(ctx);
 
-      ctx.restore();
-    }
+      // 6. Psychological Horror Escalation & Stone-Slam Lockout Overlay
+      if (this.currentState === GameState.PLAYING) {
+        this.ledger.renderHorrorAtmosphere(ctx);
+        this.ledger.renderStoneSlamOverlay(ctx);
+      }
 
-    /**
-     * Renders a subtle Void Tremor pulse indicator bar above the abacus so players
-     * can anticipate when unpaired beads will be tested against disruption.
-     */
-    renderVoidTremorBar(ctx) {
-      const barW = 340;
-      const barH = 5;
-      const bx = (LOGICAL_WIDTH - barW) / 2;
-      const by = this.abacus.y - 16;
-      const ratio = Math.max(0, Math.min(1, this.voidTremorTimer / this.voidTremorInterval));
-      const urgent = ratio < 0.25;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(10, 18, 15, 0.85)';
-      ctx.fillRect(bx, by, barW, barH);
-
-      ctx.fillStyle = urgent ? '#ff7b54' : '#2ee59d';
-      ctx.fillRect(bx, by, barW * ratio, barH);
-
-      ctx.font = '600 10px monospace';
-      ctx.fillStyle = urgent ? '#ff9c7d' : '#769186';
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        `VOID TREMOR IN ${this.voidTremorTimer.toFixed(1)}s  |  BRIDGES LOCKED: ${this.abacus.bridges.length}`,
-        LOGICAL_WIDTH / 2,
-        by - 5
-      );
       ctx.restore();
     }
 
@@ -2711,7 +3097,7 @@
 
       const jadePulse = 0.85 + Math.sin(this.ambientPulse * 1.1) * 0.15;
       const centerX = LOGICAL_WIDTH / 2;
-      const centerY = LOGICAL_HEIGHT / 2 + 24;
+      const centerY = LOGICAL_HEIGHT / 2 + 42;
       const jadeRadius = 480 * jadePulse;
 
       const jadeAura = ctx.createRadialGradient(
