@@ -1,7 +1,8 @@
 /**
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
- * Procedural Imperial Terrace Gardens Renderer, and Modular Jade-Tablet Abacus
+ * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus, and
+ * Polarity-Based Spring-Physics Bead Entities
  */
 
 (function () {
@@ -25,6 +26,12 @@
     VICTORY: 'VICTORY'
   });
 
+  // Bead Polarity Constants
+  const Polarity = Object.freeze({
+    YANG: 'YANG', // Positive (+) / Crimson-Amber
+    YIN: 'YIN'    // Negative (-) / Cyan-Jade
+  });
+
   // Traditional Chinese Numerals (0–9) & Imperial Place-Value Runes
   const IMPERIAL_DIGITS = Object.freeze(['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']);
   const PLACE_RUNES = Object.freeze(['京', '兆', '億', '萬', '仟', '佰', '拾', '壹', '分']);
@@ -41,34 +48,302 @@
   }
 
   /**
+   * Individual Interactive Bead Entity
+   * Models underdamped harmonic spring physics along a vertical rod,
+   * numerical magnitude (1, 2, 5), and Yin/Yang polarity rendering.
+   */
+  class Bead {
+    constructor({ rodIndex, deck, slotIndex, value, polarity, restY, activeY, rx, ry }) {
+      this.rodIndex = rodIndex;
+      this.deck = deck; // 'HEAVEN' or 'EARTH'
+      this.slotIndex = slotIndex;
+      this.value = value; // Magnitude: 1, 2, or 5
+      this.polarity = polarity; // Polarity.YIN or Polarity.YANG
+
+      this.restY = restY;
+      this.activeY = activeY;
+      this.y = restY;
+      this.targetY = restY;
+      this.vy = 0;
+
+      // Underdamped Spring Constants for Tactile Stone/Jade Clack
+      this.stiffness = 340;
+      this.damping = 21;
+
+      this.rx = rx;
+      this.ry = ry;
+
+      this.active = false;
+      this.hover = false;
+      this.impactPulse = 0;
+      this.phase = (rodIndex * 0.7 + slotIndex * 1.1) % (Math.PI * 2);
+    }
+
+    get signedValue() {
+      if (!this.active) return 0;
+      return this.polarity === Polarity.YANG ? this.value : -this.value;
+    }
+
+    setState(isActive, impulse = 0) {
+      if (this.active !== isActive) {
+        this.active = isActive;
+        this.targetY = this.active ? this.activeY : this.restY;
+        this.vy += impulse;
+      }
+    }
+
+    reset(restY, activeY) {
+      this.restY = restY;
+      this.activeY = activeY;
+      this.active = false;
+      this.hover = false;
+      this.y = restY;
+      this.targetY = restY;
+      this.vy = 0;
+      this.impactPulse = 0;
+    }
+
+    hitTest(px, py, rodX) {
+      const dx = (px - rodX) / (this.rx + 5);
+      const dy = (py - this.y) / (this.ry + 5);
+      return dx * dx + dy * dy <= 1;
+    }
+
+    update(dt) {
+      this.phase += dt * 3.1;
+      if (this.impactPulse > 0) {
+        this.impactPulse = Math.max(0, this.impactPulse - dt * 3.2);
+      }
+
+      // Harmonic Spring Integration: F = -k * x - c * v
+      const displacement = this.targetY - this.y;
+      const springForce = displacement * this.stiffness;
+      const dampingForce = -this.vy * this.damping;
+      const accel = springForce + dampingForce;
+
+      this.vy += accel * dt;
+      this.y += this.vy * dt;
+
+      // Trigger subtle impact flash when snapping into destination
+      if (Math.abs(displacement) < 1.2 && Math.abs(this.vy) > 18) {
+        this.impactPulse = Math.min(1, Math.abs(this.vy) / 140);
+      }
+
+      if (Math.abs(displacement) < 0.08 && Math.abs(this.vy) < 0.25) {
+        this.y = this.targetY;
+        this.vy = 0;
+      }
+    }
+
+    render(ctx, rodX) {
+      const isYin = this.polarity === Polarity.YIN;
+      const rx = this.rx;
+      const ry = this.ry;
+      const cy = this.y;
+      const pulse = 0.72 + 0.28 * Math.sin(this.phase);
+
+      ctx.save();
+
+      // 1. Contact Drop Shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      ctx.beginPath();
+      ctx.ellipse(rodX, cy + 4.5, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Polarity Aura (Amplified when Active, Hovered, or Snapping)
+      const auraStrength = this.active
+        ? 0.42 + this.impactPulse * 0.35
+        : this.hover
+          ? 0.28
+          : 0.12;
+
+      const auraRadius = rx * (this.active ? 1.75 : 1.4);
+      const auraGrad = ctx.createRadialGradient(rodX, cy, rx * 0.3, rodX, cy, auraRadius);
+      if (isYin) {
+        auraGrad.addColorStop(0, `rgba(46, 229, 215, ${(auraStrength * pulse).toFixed(3)})`);
+        auraGrad.addColorStop(0.6, `rgba(20, 165, 130, ${(auraStrength * 0.45).toFixed(3)})`);
+        auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        auraGrad.addColorStop(0, `rgba(255, 118, 64, ${(auraStrength * pulse).toFixed(3)})`);
+        auraGrad.addColorStop(0.6, `rgba(217, 62, 62, ${(auraStrength * 0.45).toFixed(3)})`);
+        auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(rodX, cy, auraRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Distinct Geometric Silhouette:
+      //    - YIN (Negative / Cyan-Jade): Chamfered Octagonal Jade Prism
+      //    - YANG (Positive / Crimson-Amber): Fluted Biconical Amber-Ruby Ellipsoid
+      this.traceBeadShape(ctx, rodX, cy, rx, ry, isYin);
+
+      const bodyGrad = ctx.createRadialGradient(
+        rodX - rx * 0.32,
+        cy - ry * 0.42,
+        2,
+        rodX,
+        cy,
+        rx * 1.18
+      );
+
+      if (isYin) {
+        // Cyan-Jade Mineral Palette
+        if (this.active) {
+          bodyGrad.addColorStop(0.0, '#c4fff9');
+          bodyGrad.addColorStop(0.28, '#2ee5c8');
+          bodyGrad.addColorStop(0.72, '#0f6e68');
+          bodyGrad.addColorStop(1.0, '#052b29');
+        } else {
+          bodyGrad.addColorStop(0.0, '#5ec7bd');
+          bodyGrad.addColorStop(0.35, '#165e59');
+          bodyGrad.addColorStop(0.8, '#0a3330');
+          bodyGrad.addColorStop(1.0, '#041716');
+        }
+      } else {
+        // Crimson-Amber Sunstone Palette
+        if (this.active) {
+          bodyGrad.addColorStop(0.0, '#ffe2b0');
+          bodyGrad.addColorStop(0.28, '#ff7b39');
+          bodyGrad.addColorStop(0.72, '#9e2626');
+          bodyGrad.addColorStop(1.0, '#3b0a0a');
+        } else {
+          bodyGrad.addColorStop(0.0, '#d97a54');
+          bodyGrad.addColorStop(0.35, '#7a2520');
+          bodyGrad.addColorStop(0.8, '#421110');
+          bodyGrad.addColorStop(1.0, '#1f0606');
+        }
+      }
+
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+
+      // 4. Crisp Rim Outline
+      ctx.strokeStyle = this.active
+        ? isYin
+          ? '#a6fff4'
+          : '#ffbe73'
+        : this.hover
+          ? '#e8d292'
+          : isYin
+            ? 'rgba(46, 229, 200, 0.5)'
+            : 'rgba(245, 118, 72, 0.5)';
+      ctx.lineWidth = this.active || this.hover ? 1.8 : 1.25;
+      ctx.stroke();
+
+      // 5. Internal Facet / Equatorial Groove
+      ctx.strokeStyle = 'rgba(5, 10, 9, 0.55)';
+      ctx.lineWidth = 1;
+      if (isYin) {
+        // Inner Inscribed Octagon Line
+        this.traceBeadShape(ctx, rodX, cy, rx * 0.76, ry * 0.68, true);
+        ctx.stroke();
+      } else {
+        // Curved Sun-Ridge Arc
+        ctx.beginPath();
+        ctx.moveTo(rodX - rx + 4, cy);
+        ctx.quadraticCurveTo(rodX, cy + 4, rodX + rx - 4, cy);
+        ctx.stroke();
+      }
+
+      // 6. Glowing Polarity Rune & Numerical Value Inscription
+      //    Yin uses '陰' + '-N', Yang uses '陽' + '+N'
+      const runeChar = isYin ? '陰' : '陽';
+      const valLabel = isYin ? `-${this.value}` : `+${this.value}`;
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = isYin ? 'rgba(60, 255, 230, 0.9)' : 'rgba(255, 145, 70, 0.9)';
+      ctx.shadowBlur = this.active ? 8 : 4;
+
+      // Polarity Rune on Left Half of Bead
+      ctx.font = '700 11px serif';
+      ctx.fillStyle = this.active
+        ? '#ffffff'
+        : isYin
+          ? 'rgba(155, 255, 240, 0.85)'
+          : 'rgba(255, 205, 155, 0.85)';
+      ctx.fillText(runeChar, rodX - 8, cy + 0.5);
+
+      // Signed Value Badge on Right Half of Bead
+      ctx.font = '700 11px monospace';
+      ctx.fillStyle = this.active
+        ? isYin
+          ? '#9efffa'
+          : '#ffe49e'
+        : isYin
+          ? 'rgba(125, 235, 220, 0.85)'
+          : 'rgba(255, 175, 120, 0.85)';
+      ctx.fillText(valLabel, rodX + 9, cy + 0.5);
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    traceBeadShape(ctx, cx, cy, rx, ry, isYin) {
+      ctx.beginPath();
+      if (isYin) {
+        // Chamfered Octagonal Jade Tablet Prism
+        const cutX = rx * 0.34;
+        const cutY = ry * 0.42;
+        ctx.moveTo(cx - rx + cutX, cy - ry);
+        ctx.lineTo(cx + rx - cutX, cy - ry);
+        ctx.lineTo(cx + rx, cy - ry + cutY);
+        ctx.lineTo(cx + rx, cy + ry - cutY);
+        ctx.lineTo(cx + rx - cutX, cy + ry);
+        ctx.lineTo(cx - rx + cutX, cy + ry);
+        ctx.lineTo(cx - rx, cy + ry - cutY);
+        ctx.lineTo(cx - rx, cy - ry + cutY);
+        ctx.closePath();
+      } else {
+        // Fluted Yang Sunstone Ellipsoid with Pointed Lateral Tips
+        ctx.moveTo(cx - rx, cy);
+        ctx.quadraticCurveTo(cx - rx * 0.55, cy - ry * 1.12, cx, cy - ry);
+        ctx.quadraticCurveTo(cx + rx * 0.55, cy - ry * 1.12, cx + rx, cy);
+        ctx.quadraticCurveTo(cx + rx * 0.55, cy + ry * 1.12, cx, cy + ry);
+        ctx.quadraticCurveTo(cx - rx * 0.55, cy + ry * 1.12, cx - rx, cy);
+        ctx.closePath();
+      }
+    }
+  }
+
+  /**
    * Modular Jade-Tablet Abacus Assembly
-   * Renders carved obsidian-jade frame, metallic-jade rods, Heaven/Earth reckoning beam,
-   * glowing etched numerals/runes, per-column Target Sum Displays, and interactive beads.
+   * Manages carved obsidian-jade frame, vertical rods, Heaven/Earth reckoning beam,
+   * top Target Sum Displays, bottom Real-Time Current Column Sum Readouts, and
+   * interactive Yin/Yang Bead entities.
    */
   class JadeAbacus {
     constructor(options = {}) {
       this.columns = options.columns || 9;
-      this.width = options.width || 900;
-      this.height = options.height || 470;
+      this.width = options.width || 920;
+      this.height = options.height || 505;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 28;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 24;
 
       // Internal Structural Geometry
-      this.frameThickness = 26;
-      this.headerHeight = 54; // Top Target Sum Tablet Bar
+      this.frameThickness = 24;
+      this.headerHeight = 52; // Top Target Sum Tablet Bar
+      this.footerHeight = 46; // Bottom Current Column Sum Bar
       this.beamThickness = 14;
+
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
-      this.innerBottom = this.y + this.height - this.frameThickness;
-      this.beamY = this.innerTop + 108; // Divides Heaven (upper) & Earth (lower) decks
+      this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
+      this.beamY = this.innerTop + 106; // Divides Heaven (upper) & Earth (lower) decks
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
       // Bead Dimensions
-      this.beadRx = 26;
+      this.beadRx = 27;
       this.beadRy = 14;
-      this.beadStep = 34;
+      this.beadStep = 33;
 
       // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
@@ -85,7 +360,7 @@
       this.rods = [];
       for (let c = 0; c < this.columns; c++) {
         const rodX = this.innerLeft + this.colSpacing * (c + 1);
-        this.rods.push({
+        const rod = {
           index: c,
           x: rodX,
           rune: PLACE_RUNES[c % PLACE_RUNES.length],
@@ -93,33 +368,55 @@
           currentSum: 0,
           isMatched: false,
           matchGlow: 0,
-          // 1 Heaven Bead (value 5): active = pushed down against reckoning bar
-          heavenBead: {
-            active: false,
-            y: this.getHeavenRestY(false),
-            targetY: this.getHeavenRestY(false),
-            hover: false
-          },
-          // 4 Earth Beads (value 1 each): active = pushed up against reckoning bar
-          earthBeads: Array.from({ length: 4 }, (_, idx) => ({
-            index: idx,
-            active: false,
-            y: this.getEarthRestY(idx, false),
-            targetY: this.getEarthRestY(idx, false),
-            hover: false
-          }))
+          sumPulse: 0,
+          beads: []
+        };
+
+        // 1 Heaven Bead (Value 5) + 4 Earth Beads (Values: 2, 1, 1, 2)
+        const heavenBead = new Bead({
+          rodIndex: c,
+          deck: 'HEAVEN',
+          slotIndex: 0,
+          value: 5,
+          polarity: Polarity.YANG,
+          restY: this.getHeavenRestY(false),
+          activeY: this.getHeavenRestY(true),
+          rx: this.beadRx,
+          ry: this.beadRy
         });
+
+        const earthValues = [2, 1, 1, 2];
+        const earthBeads = earthValues.map(
+          (val, idx) =>
+            new Bead({
+              rodIndex: c,
+              deck: 'EARTH',
+              slotIndex: idx,
+              value: val,
+              polarity: idx % 2 === 0 ? Polarity.YANG : Polarity.YIN,
+              restY: this.getEarthRestY(idx, false),
+              activeY: this.getEarthRestY(idx, true),
+              rx: this.beadRx,
+              ry: this.beadRy
+            })
+        );
+
+        rod.heavenBead = heavenBead;
+        rod.earthBeads = earthBeads;
+        rod.beads = [heavenBead, ...earthBeads];
+
+        this.rods.push(rod);
       }
     }
 
     getHeavenRestY(active) {
       const topLimit = this.innerTop + this.beadRy + 12;
-      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 4;
+      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 5;
       return active ? beamLimit : topLimit;
     }
 
     getEarthRestY(beadIndex, active) {
-      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 5;
+      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 6;
       const bottomLimit = this.innerBottom - this.beadRy - 12;
       if (active) {
         return beamLimit + beadIndex * this.beadStep;
@@ -128,7 +425,7 @@
     }
 
     /**
-     * Generates subtle organic nephrite jade mineral veins on an offscreen canvas.
+     * Generates organic nephrite jade mineral veins on an offscreen canvas.
      */
     bakeJadeVeins() {
       const tex = document.createElement('canvas');
@@ -139,7 +436,6 @@
 
       tctx.clearRect(0, 0, this.width, this.height);
 
-      // Clouded Nephrite Mineral Mottling
       for (let i = 0; i < 42; i++) {
         const vx = rand() * this.width;
         const vy = rand() * this.height;
@@ -154,7 +450,6 @@
         tctx.fill();
       }
 
-      // Fine Crystalline Fracture Veins
       for (let v = 0; v < 28; v++) {
         let cx = rand() * this.width;
         let cy = rand() * this.height;
@@ -177,57 +472,86 @@
     }
 
     /**
-     * Configures target cipher sums for each column for the active chamber/level.
+     * Generates solvable Yin/Yang polarity bead configurations and target sums
+     * for each column in the current chamber.
      */
     loadChamberCipher(level = 1) {
       const rand = createSeededRandom(9000 + level * 137);
+
       this.rods.forEach((rod) => {
-        // Ensure non-trivial targets (1..9) scaled slightly by level
-        const maxVal = Math.min(9, 5 + level);
-        rod.targetSum = 1 + Math.floor(rand() * maxVal);
-        rod.heavenBead.active = false;
-        rod.heavenBead.targetY = this.getHeavenRestY(false);
+        // Assign balanced Yin/Yang polarities across the column's beads
+        rod.heavenBead.polarity = rand() < 0.65 ? Polarity.YANG : Polarity.YIN;
+        rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
+
+        let yinCount = rod.heavenBead.polarity === Polarity.YIN ? 1 : 0;
+        let yangCount = rod.heavenBead.polarity === Polarity.YANG ? 1 : 0;
+
         rod.earthBeads.forEach((eb, idx) => {
-          eb.active = false;
-          eb.targetY = this.getEarthRestY(idx, false);
+          // Ensure every column contains both Yin and Yang beads
+          if (idx === 3 && yinCount === 0) {
+            eb.polarity = Polarity.YIN;
+          } else if (idx === 3 && yangCount === 0) {
+            eb.polarity = Polarity.YANG;
+          } else {
+            eb.polarity = rand() < 0.5 ? Polarity.YANG : Polarity.YIN;
+          }
+
+          if (eb.polarity === Polarity.YIN) yinCount++;
+          else yangCount++;
+
+          eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
         });
-        this.recalculateRod(rod);
+
+        // Pick a guaranteed-solvable non-zero target sum by sampling a valid active subset
+        const heavenActive = rand() < 0.55;
+        const earthActiveCount = Math.floor(rand() * 5); // 0..4 contiguous earth beads
+        let target = heavenActive ? rod.heavenBead.signedValueWhenActive() : 0;
+        for (let k = 0; k < earthActiveCount; k++) {
+          const eb = rod.earthBeads[k];
+          target += eb.polarity === Polarity.YANG ? eb.value : -eb.value;
+        }
+
+        // Avoid 0 as target so player must always engage beads
+        if (target === 0) {
+          target =
+            rod.earthBeads[0].polarity === Polarity.YANG
+              ? rod.earthBeads[0].value
+              : -rod.earthBeads[0].value;
+        }
+
+        rod.targetSum = target;
+        this.recalculateRod(rod, false);
       });
     }
 
-    recalculateRod(rod) {
-      let sum = rod.heavenBead.active ? 5 : 0;
-      for (let i = 0; i < rod.earthBeads.length; i++) {
-        if (rod.earthBeads[i].active) sum += 1;
+    recalculateRod(rod, triggerPulse = true) {
+      const prevSum = rod.currentSum;
+      let sum = 0;
+      for (let i = 0; i < rod.beads.length; i++) {
+        sum += rod.beads[i].signedValue;
       }
       rod.currentSum = sum;
       rod.isMatched = rod.currentSum === rod.targetSum;
+
+      if (triggerPulse && prevSum !== sum) {
+        rod.sumPulse = 1.0;
+      }
     }
 
     isAllMatched() {
       return this.rods.every((r) => r.isMatched);
     }
 
-    /**
-     * Handles pointer hover for tactile bead glow feedback.
-     */
     handlePointerMove(px, py) {
       this.hoveredBead = null;
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
-        rod.heavenBead.hover = false;
-
-        if (this.hitTestBead(px, py, rod.x, rod.heavenBead.y)) {
-          rod.heavenBead.hover = true;
-          this.hoveredBead = { rodIndex: c, type: 'heaven' };
-        }
-
-        for (let b = 0; b < rod.earthBeads.length; b++) {
-          const eb = rod.earthBeads[b];
-          eb.hover = false;
-          if (this.hitTestBead(px, py, rod.x, eb.y)) {
-            eb.hover = true;
-            this.hoveredBead = { rodIndex: c, type: 'earth', beadIndex: b };
+        for (let i = 0; i < rod.beads.length; i++) {
+          const bead = rod.beads[i];
+          bead.hover = false;
+          if (bead.hitTest(px, py, rod.x)) {
+            bead.hover = true;
+            this.hoveredBead = bead;
           }
         }
       }
@@ -235,37 +559,36 @@
     }
 
     /**
-     * Handles pointer click to toggle Heaven or Earth beads with authentic soroban cascading.
+     * Toggles Heaven or Earth beads with spring impulses and soroban cascading.
      */
     handlePointerClick(px, py) {
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
-        // Check Heaven Bead
-        if (this.hitTestBead(px, py, rod.x, rod.heavenBead.y)) {
-          rod.heavenBead.active = !rod.heavenBead.active;
-          rod.heavenBead.targetY = this.getHeavenRestY(rod.heavenBead.active);
-          this.recalculateRod(rod);
+        // 1. Check Heaven Bead
+        const hb = rod.heavenBead;
+        if (hb.hitTest(px, py, rod.x)) {
+          const nextState = !hb.active;
+          hb.setState(nextState, nextState ? 210 : -210);
+          this.recalculateRod(rod, true);
           return true;
         }
 
-        // Check Earth Beads (Authentic Soroban Push: clicking bead N pushes 0..N up or N..3 down)
+        // 2. Check Earth Beads (Authentic Soroban Cascading Push with Staggered Spring Impulse)
         for (let b = 0; b < rod.earthBeads.length; b++) {
           const eb = rod.earthBeads[b];
-          if (this.hitTestBead(px, py, rod.x, eb.y)) {
+          if (eb.hitTest(px, py, rod.x)) {
             const activating = !eb.active;
             if (activating) {
               for (let k = 0; k <= b; k++) {
-                rod.earthBeads[k].active = true;
-                rod.earthBeads[k].targetY = this.getEarthRestY(k, true);
+                rod.earthBeads[k].setState(true, -220 - (b - k) * 35);
               }
             } else {
               for (let k = b; k < rod.earthBeads.length; k++) {
-                rod.earthBeads[k].active = false;
-                rod.earthBeads[k].targetY = this.getEarthRestY(k, false);
+                rod.earthBeads[k].setState(false, 220 + (k - b) * 35);
               }
             }
-            this.recalculateRod(rod);
+            this.recalculateRod(rod, true);
             return true;
           }
         }
@@ -273,27 +596,23 @@
       return false;
     }
 
-    hitTestBead(px, py, bx, by) {
-      const dx = (px - bx) / (this.beadRx + 4);
-      const dy = (py - by) / (this.beadRy + 4);
-      return dx * dx + dy * dy <= 1;
-    }
-
     update(dt) {
       this.pulsePhase += dt * 2.6;
-      const lerpSpeed = Math.min(1, dt * 18);
 
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
-        // Smoothly interpolate bead slide animations
-        rod.heavenBead.y += (rod.heavenBead.targetY - rod.heavenBead.y) * lerpSpeed;
-        for (let b = 0; b < rod.earthBeads.length; b++) {
-          const eb = rod.earthBeads[b];
-          eb.y += (eb.targetY - eb.y) * lerpSpeed;
+        // Update Spring Physics on All Beads in Column
+        for (let i = 0; i < rod.beads.length; i++) {
+          rod.beads[i].update(dt);
         }
 
-        // Smoothly animate column harmony glow
+        // Decay Current Sum Readout Pop Animation
+        if (rod.sumPulse > 0) {
+          rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
+        }
+
+        // Smoothly Animate Column Harmony Glow
         const targetGlow = rod.isMatched ? 1 : 0;
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
@@ -302,7 +621,7 @@
     render(ctx) {
       ctx.save();
 
-      // 1. Drop Shadow & Ambient Jade Underglow
+      // 1. Drop Shadow
       ctx.save();
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = 32;
@@ -325,7 +644,7 @@
         this.innerBottom - this.innerTop
       );
 
-      // Subtle Engraved Sacred Geometry & Watermark Runes in Chamber Backplate
+      // Subtle Engraved Sacred Geometry & Watermark Runes
       this.renderBackplateEtchings(ctx);
 
       // 3. Per-Column Resonance Aura & Vertical Jade-Bronze Rods
@@ -337,10 +656,13 @@
       // 5. Top Target Sum Display Tablet (Above Each Column)
       this.renderTargetSumHeader(ctx);
 
-      // 6. Central Horizontal Reckoning Bar (Heaven / Earth Divider)
+      // 6. Bottom Real-Time Current Column Sum Display (Beneath Each Rod)
+      this.renderCurrentSumFooter(ctx);
+
+      // 7. Central Horizontal Reckoning Bar (Heaven / Earth Divider)
       this.renderReckoningBar(ctx);
 
-      // 7. Interactive Carved Jade Beads (Heaven & Earth)
+      // 8. Interactive Yin/Yang Bead Entities
       this.renderAllBeads(ctx);
 
       ctx.restore();
@@ -351,7 +673,6 @@
       const centerX = this.x + this.width / 2;
       const centerY = (this.innerTop + this.innerBottom) / 2;
 
-      // Faint Concentric Imperial Astrolabe Rings
       ctx.strokeStyle = 'rgba(46, 229, 157, 0.05)';
       ctx.lineWidth = 1.5;
       [75, 130, 185].forEach((r) => {
@@ -360,7 +681,6 @@
         ctx.stroke();
       });
 
-      // Faint Column Place-Value Watermark Runes on Heaven Deck
       ctx.font = '600 22px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -379,7 +699,6 @@
       const deckHeight = this.innerBottom - this.innerTop;
 
       this.rods.forEach((rod) => {
-        // Active Harmony Column Glow when Current Sum === Target Sum
         if (rod.matchGlow > 0.01) {
           const auraGrad = ctx.createLinearGradient(
             rod.x - 32,
@@ -395,7 +714,6 @@
           ctx.fillRect(rod.x - 32, this.innerTop, 64, deckHeight);
         }
 
-        // Cylindrical Carved Jade-Steel Vertical Rod
         const rodWidth = 7;
         const rodGrad = ctx.createLinearGradient(
           rod.x - rodWidth / 2,
@@ -411,7 +729,6 @@
         ctx.fillStyle = rodGrad;
         ctx.fillRect(rod.x - rodWidth / 2, this.innerTop, rodWidth, deckHeight);
 
-        // Top & Bottom Gold Rod Ferrules (Sockets)
         ctx.fillStyle = '#8c7238';
         ctx.fillRect(rod.x - 6, this.innerTop, 12, 4);
         ctx.fillRect(rod.x - 6, this.innerBottom - 4, 12, 4);
@@ -421,7 +738,6 @@
     renderCarvedJadeFrame(ctx) {
       ctx.save();
 
-      // Build Frame Path (Outer Rounded Rect minus Inner Chamber Opening)
       ctx.beginPath();
       this.roundRectPath(ctx, this.x, this.y, this.width, this.height, 12);
       ctx.rect(
@@ -432,8 +748,12 @@
       );
       ctx.clip('evenodd');
 
-      // Deep Imperial Nephrite Jade Base Gradient
-      const jadeGrad = ctx.createLinearGradient(this.x, this.y, this.x + this.width, this.y + this.height);
+      const jadeGrad = ctx.createLinearGradient(
+        this.x,
+        this.y,
+        this.x + this.width,
+        this.y + this.height
+      );
       jadeGrad.addColorStop(0.0, '#16382b');
       jadeGrad.addColorStop(0.25, '#0f291f');
       jadeGrad.addColorStop(0.55, '#1a4233');
@@ -442,21 +762,18 @@
       ctx.fillStyle = jadeGrad;
       ctx.fillRect(this.x, this.y, this.width, this.height);
 
-      // Overlay Mineral Veins Texture
       ctx.drawImage(this.veinTexture, this.x, this.y);
 
-      // Chiseled Outer Bevel Highlight & Shadow
       ctx.strokeStyle = 'rgba(125, 245, 192, 0.35)';
       ctx.lineWidth = 2;
       this.roundRectPath(ctx, this.x + 1, this.y + 1, this.width - 2, this.height - 2, 11);
       ctx.stroke();
 
-      // Etched Glowing Runic Border Trim along Frame
       this.renderFrameEtchedRunes(ctx);
 
       ctx.restore();
 
-      // Inner Shadow Cast by Carved Stone Frame onto the Abacus Recess
+      // Inner Shadows Cast by Frame onto Abacus Chamber
       ctx.save();
       ctx.beginPath();
       ctx.rect(
@@ -467,14 +784,12 @@
       );
       ctx.clip();
 
-      // Top Inner Shadow
       const topShadow = ctx.createLinearGradient(0, this.innerTop, 0, this.innerTop + 18);
       topShadow.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
       topShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = topShadow;
       ctx.fillRect(this.innerLeft, this.innerTop, this.innerRight - this.innerLeft, 18);
 
-      // Left & Right Inner Shadows
       const leftShadow = ctx.createLinearGradient(this.innerLeft, 0, this.innerLeft + 14, 0);
       leftShadow.addColorStop(0, 'rgba(0, 0, 0, 0.7)');
       leftShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -489,7 +804,6 @@
 
       ctx.restore();
 
-      // Gold-Inlaid Corner Brackets (Imperial Brass Mounts)
       this.renderCornerMounts(ctx);
     }
 
@@ -499,7 +813,6 @@
       ctx.strokeStyle = `rgba(46, 229, 157, ${glowPulse.toFixed(3)})`;
       ctx.lineWidth = 1;
 
-      // Double Engraved Groove Lines on Left & Right Pillars
       const leftMid = this.x + this.frameThickness * 0.5;
       const rightMid = this.x + this.width - this.frameThickness * 0.5;
       [leftMid, rightMid].forEach((mx) => {
@@ -508,7 +821,6 @@
         ctx.lineTo(mx, this.y + this.height - 36);
         ctx.stroke();
 
-        // Etched Diamond Seals along Pillars
         for (let py = this.y + 75; py <= this.y + this.height - 75; py += 64) {
           ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse * 0.85).toFixed(3)})`;
           ctx.beginPath();
@@ -521,14 +833,13 @@
         }
       });
 
-      // Bottom Rail Glowing Etched Seal
       const bottomMidY = this.y + this.height - this.frameThickness * 0.5;
-      ctx.font = '600 12px monospace';
+      ctx.font = '600 11px monospace';
       ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        '❖  G0744 // IMPERIAL RECKONING TABLET  ❖',
+        '❖  陰 YIN (- / CYAN-JADE)   •   G0744 POLARITY TABLET   •   陽 YANG (+ / CRIMSON-AMBER)  ❖',
         this.x + this.width / 2,
         bottomMidY
       );
@@ -568,7 +879,6 @@
         ctx.closePath();
         ctx.fill();
 
-        // Corner Rivet
         ctx.fillStyle = '#2ee59d';
         ctx.beginPath();
         ctx.arc(11, 11, 2.2, 0, Math.PI * 2);
@@ -580,8 +890,7 @@
     }
 
     /**
-     * Renders the recessed Target Sum Display bar at the top of each column
-     * with glowing Chinese numerals, Arabic digits, and active column readout.
+     * Renders the Target Sum Display at the top of each column.
      */
     renderTargetSumHeader(ctx) {
       const headerTop = this.y + this.frameThickness - 4;
@@ -589,11 +898,9 @@
 
       ctx.save();
 
-      // Recessed Obsidian Header Channel
       ctx.fillStyle = '#080e0c';
       ctx.fillRect(this.innerLeft, headerTop, this.innerRight - this.innerLeft, headerHeight);
 
-      // Gold Divider Trim Separating Header from Abacus Chamber
       const trimGrad = ctx.createLinearGradient(this.innerLeft, 0, this.innerRight, 0);
       trimGrad.addColorStop(0.0, '#6e5623');
       trimGrad.addColorStop(0.5, '#d6b66b');
@@ -601,22 +908,25 @@
       ctx.fillStyle = trimGrad;
       ctx.fillRect(this.innerLeft, this.innerTop - 4, this.innerRight - this.innerLeft, 4);
 
-      // Per-Column Target Sum Cartouche
-      const slotW = 58;
-      const slotH = 44;
+      const slotW = 62;
+      const slotH = 42;
 
       this.rods.forEach((rod) => {
         const sx = rod.x - slotW / 2;
         const sy = headerTop + 4;
         const matched = rod.isMatched;
+        const isNegTarget = rod.targetSum < 0;
+        const absTarget = Math.min(9, Math.abs(rod.targetSum));
 
-        // Cartouche Recessed Stone Plate
-        ctx.fillStyle = matched ? 'rgba(22, 68, 49, 0.92)' : 'rgba(13, 23, 19, 0.95)';
+        ctx.fillStyle = matched ? 'rgba(22, 68, 49, 0.94)' : 'rgba(13, 23, 19, 0.96)';
         this.roundRectPath(ctx, sx, sy, slotW, slotH, 5);
         ctx.fill();
 
-        // Glowing Etched Border (Turns Bright Jade when Column Sum Matches Target)
-        ctx.strokeStyle = matched ? '#2ee59d' : 'rgba(200, 169, 98, 0.45)';
+        ctx.strokeStyle = matched
+          ? '#2ee59d'
+          : isNegTarget
+            ? 'rgba(46, 229, 200, 0.5)'
+            : 'rgba(245, 128, 72, 0.5)';
         ctx.lineWidth = matched ? 1.8 : 1;
         ctx.stroke();
 
@@ -629,35 +939,118 @@
           ctx.restore();
         }
 
-        // Glowing Etched Chinese Numeral (Target Value)
-        const numeral = IMPERIAL_DIGITS[rod.targetSum] || '零';
+        // Etched Chinese Numeral (with 負 prefix if negative)
+        const numeral = IMPERIAL_DIGITS[absTarget] || '零';
         ctx.save();
-        ctx.font = '700 20px serif';
+        ctx.font = '700 18px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = matched ? '#a6ffd9' : '#2ee59d';
-        ctx.shadowColor = matched ? 'rgba(46, 229, 157, 0.9)' : 'rgba(46, 229, 157, 0.45)';
-        ctx.shadowBlur = matched ? 10 : 6;
-        ctx.fillText(numeral, rod.x - 10, sy + slotH * 0.5 + 1);
+        ctx.fillStyle = matched ? '#a6ffd9' : isNegTarget ? '#4df0dc' : '#ff995e';
+        ctx.shadowColor = matched
+          ? 'rgba(46, 229, 157, 0.9)'
+          : isNegTarget
+            ? 'rgba(46, 229, 200, 0.5)'
+            : 'rgba(255, 118, 64, 0.5)';
+        ctx.shadowBlur = matched ? 10 : 5;
+        ctx.fillText(numeral, rod.x - 13, sy + slotH * 0.5 + 1);
         ctx.restore();
 
-        // Compact Arabic Target vs Current Readout on Right Side of Cartouche
-        ctx.font = '700 11px monospace';
+        // Signed Arabic Target Number
+        const signedStr = rod.targetSum > 0 ? `+${rod.targetSum}` : `${rod.targetSum}`;
+        ctx.font = '700 13px monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = matched ? '#ffffff' : '#c8a962';
-        ctx.fillText(String(rod.targetSum), rod.x + 15, sy + 15);
-
-        ctx.font = '10px monospace';
-        ctx.fillStyle = matched ? '#7affc9' : '#6e8a7f';
-        ctx.fillText(`[${rod.currentSum}]`, rod.x + 15, sy + 31);
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = matched ? '#ffffff' : isNegTarget ? '#8af7ea' : '#ffc299';
+        ctx.fillText(signedStr, rod.x + 14, sy + slotH * 0.5 + 1);
       });
 
       ctx.restore();
     }
 
     /**
-     * Renders the central horizontal Reckoning Bar dividing Heaven (5) and Earth (1) beads.
+     * Renders the real-time Current Column Sum display beneath each vertical rod.
      */
+    renderCurrentSumFooter(ctx) {
+      const footerTop = this.innerBottom;
+      const footerHeight = this.footerHeight;
+
+      ctx.save();
+
+      // Recessed Obsidian Footer Channel
+      ctx.fillStyle = '#070c0a';
+      ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, footerHeight);
+
+      // Gold Divider Trim Separating Abacus Chamber from Footer Readout
+      const trimGrad = ctx.createLinearGradient(this.innerLeft, 0, this.innerRight, 0);
+      trimGrad.addColorStop(0.0, '#59451b');
+      trimGrad.addColorStop(0.5, '#b89852');
+      trimGrad.addColorStop(1.0, '#59451b');
+      ctx.fillStyle = trimGrad;
+      ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, 3);
+
+      const slotW = 62;
+      const slotH = 34;
+
+      this.rods.forEach((rod) => {
+        const sx = rod.x - slotW / 2;
+        const sy = footerTop + 7;
+        const matched = rod.isMatched;
+        const sum = rod.currentSum;
+
+        // Subtle Pop Scale on Value Change
+        const scale = 1 + rod.sumPulse * 0.14;
+
+        ctx.save();
+        ctx.translate(rod.x, sy + slotH / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-rod.x, -(sy + slotH / 2));
+
+        // Recessed Stone Readout Cell
+        ctx.fillStyle = matched
+          ? 'rgba(20, 66, 48, 0.95)'
+          : sum < 0
+            ? 'rgba(10, 32, 32, 0.95)'
+            : sum > 0
+              ? 'rgba(36, 16, 14, 0.95)'
+              : 'rgba(12, 20, 17, 0.95)';
+        this.roundRectPath(ctx, sx, sy, slotW, slotH, 5);
+        ctx.fill();
+
+        ctx.strokeStyle = matched
+          ? '#2ee59d'
+          : sum < 0
+            ? 'rgba(46, 229, 200, 0.45)'
+            : sum > 0
+              ? 'rgba(255, 118, 64, 0.45)'
+              : 'rgba(118, 145, 134, 0.25)';
+        ctx.lineWidth = matched ? 1.8 : 1;
+        ctx.stroke();
+
+        // Real-Time Signed Current Column Sum Readout
+        const formattedSum = sum > 0 ? `+${sum}` : `${sum}`;
+        ctx.font = '700 15px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (matched) {
+          ctx.fillStyle = '#9effd6';
+          ctx.shadowColor = 'rgba(46, 229, 157, 0.9)';
+          ctx.shadowBlur = 8;
+        } else if (sum < 0) {
+          ctx.fillStyle = '#4df0dc';
+        } else if (sum > 0) {
+          ctx.fillStyle = '#ff995e';
+        } else {
+          ctx.fillStyle = '#769186';
+        }
+
+        ctx.fillText(formattedSum, rod.x, sy + slotH * 0.5 + 1);
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
     renderReckoningBar(ctx) {
       const barLeft = this.innerLeft;
       const barWidth = this.innerRight - this.innerLeft;
@@ -665,11 +1058,9 @@
 
       ctx.save();
 
-      // Cast Drop Shadow Below Beam
       ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
       ctx.fillRect(barLeft, barTop + this.beamThickness, barWidth, 7);
 
-      // Carved Obsidian-Jade Beam Body
       const beamGrad = ctx.createLinearGradient(0, barTop, 0, barTop + this.beamThickness);
       beamGrad.addColorStop(0.0, '#364f45');
       beamGrad.addColorStop(0.25, '#192b24');
@@ -678,11 +1069,9 @@
       ctx.fillStyle = beamGrad;
       ctx.fillRect(barLeft, barTop, barWidth, this.beamThickness);
 
-      // Imperial Gold Inlay Strip Running Down Center of Beam
       ctx.fillStyle = '#c8a962';
       ctx.fillRect(barLeft, this.beamY - 1.5, barWidth, 3);
 
-      // Unit Reference Dots (Traditional Suanpan White/Jade Alignment Pips on Every 3rd Rod)
       this.rods.forEach((rod, idx) => {
         if ((this.columns - 1 - idx) % 3 === 0) {
           ctx.fillStyle = '#2ee59d';
@@ -696,115 +1085,12 @@
     }
 
     renderAllBeads(ctx) {
-      this.rods.forEach((rod) => {
-        // Render Heaven Bead (Value 5)
-        this.renderCarvedBead(
-          ctx,
-          rod.x,
-          rod.heavenBead.y,
-          rod.heavenBead.active,
-          rod.heavenBead.hover,
-          true
-        );
-
-        // Render Earth Beads (Value 1 each)
-        rod.earthBeads.forEach((eb) => {
-          this.renderCarvedBead(ctx, rod.x, eb.y, eb.active, eb.hover, false);
-        });
-      });
-    }
-
-    /**
-     * Renders an individual biconcave-style carved jade abacus bead with specular
-     * translucency, inner shadow, etched ring, and active/hover luminescence.
-     */
-    renderCarvedBead(ctx, cx, cy, isActive, isHovered, isHeaven) {
-      const rx = this.beadRx;
-      const ry = this.beadRy;
-
-      ctx.save();
-
-      // Contact Shadow on Rod/Backplate
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 4, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Outer Glow if Active (Counted toward Sum) or Hovered
-      if (isActive || isHovered) {
-        ctx.shadowColor = isActive
-          ? 'rgba(46, 229, 157, 0.75)'
-          : 'rgba(200, 169, 98, 0.65)';
-        ctx.shadowBlur = isActive ? 14 : 10;
+      for (let c = 0; c < this.rods.length; c++) {
+        const rod = this.rods[c];
+        for (let i = 0; i < rod.beads.length; i++) {
+          rod.beads[i].render(ctx, rod.x);
+        }
       }
-
-      // 3D Nephrite Jade Radial Gradient
-      const beadGrad = ctx.createRadialGradient(
-        cx - rx * 0.32,
-        cy - ry * 0.38,
-        2,
-        cx,
-        cy,
-        rx * 1.15
-      );
-
-      if (isActive) {
-        beadGrad.addColorStop(0.0, '#a8ffda');
-        beadGrad.addColorStop(0.3, '#2ee59d');
-        beadGrad.addColorStop(0.75, '#136e4b');
-        beadGrad.addColorStop(1.0, '#072e1f');
-      } else if (isHeaven) {
-        // Slightly richer imperial emerald-gold tint for Heaven (5-value) beads
-        beadGrad.addColorStop(0.0, '#62bfa0');
-        beadGrad.addColorStop(0.35, '#1c6b50');
-        beadGrad.addColorStop(0.8, '#0e3b2c');
-        beadGrad.addColorStop(1.0, '#061a13');
-      } else {
-        beadGrad.addColorStop(0.0, '#52a889');
-        beadGrad.addColorStop(0.35, '#175941');
-        beadGrad.addColorStop(0.8, '#0b3023');
-        beadGrad.addColorStop(1.0, '#051710');
-      }
-
-      ctx.fillStyle = beadGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Reset shadow before crisp line work
-      ctx.shadowBlur = 0;
-
-      // Crisp Rim Outline
-      ctx.strokeStyle = isActive
-        ? '#9cffd6'
-        : isHovered
-          ? '#e3c778'
-          : 'rgba(46, 229, 157, 0.42)';
-      ctx.lineWidth = isActive || isHovered ? 1.8 : 1.2;
-      ctx.stroke();
-
-      // Carved Equatorial Ridge Groove (Signature Suanpan Bi-conical Profile)
-      ctx.strokeStyle = isActive ? 'rgba(6, 36, 24, 0.55)' : 'rgba(4, 15, 11, 0.65)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(cx - rx + 3, cy);
-      ctx.quadraticCurveTo(cx, cy + 3.5, cx + rx - 3, cy);
-      ctx.stroke();
-
-      // Specular Jade Rim Highlight
-      ctx.strokeStyle = 'rgba(215, 255, 238, 0.35)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 2, rx * 0.72, ry * 0.45, 0, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-
-      // Central Rod Borehole Collar (Brass/Gold Inlay for Heaven Beads)
-      if (isHeaven) {
-        ctx.fillStyle = isActive ? '#ffe399' : '#9c7f3e';
-        ctx.fillRect(cx - 5, cy - 2, 10, 4);
-      }
-
-      ctx.restore();
     }
 
     roundRectPath(ctx, x, y, w, h, r) {
@@ -821,6 +1107,11 @@
       ctx.closePath();
     }
   }
+
+  // Helper method on Bead prototype for target generation
+  Bead.prototype.signedValueWhenActive = function () {
+    return this.polarity === Polarity.YANG ? this.value : -this.value;
+  };
 
   class JadeAbacusEngine {
     constructor(canvasId) {
@@ -846,7 +1137,7 @@
       };
 
       // Core Jade-Tablet Abacus Instance
-      this.abacus = new JadeAbacus({ columns: 9, width: 900, height: 470 });
+      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 505 });
 
       // Atmospheric & Environment State
       this.ambientPulse = 0;
@@ -854,8 +1145,8 @@
       this.fogLayers = [];
       this.particles = [];
       this.lanterns = [
-        { x: 115, y: 405, phase: 0.0 },
-        { x: 1165, y: 405, phase: 2.3 }
+        { x: 105, y: 405, phase: 0.0 },
+        { x: 1175, y: 405, phase: 2.3 }
       ];
 
       // Cache UI Elements
@@ -888,9 +1179,6 @@
       this.startLoop();
     }
 
-    /**
-     * Maintains 1280x720 logical coordinates while scaling backing buffer for HiDPI displays.
-     */
     configureCanvasScaling() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       this.canvas.width = LOGICAL_WIDTH * dpr;
@@ -900,9 +1188,6 @@
       this.ctx.imageSmoothingEnabled = false;
     }
 
-    /**
-     * Converts client mouse coordinates into 1280x720 logical canvas space.
-     */
     screenToLogical(clientX, clientY) {
       const rect = this.canvas.getBoundingClientRect();
       return {
@@ -911,10 +1196,6 @@
       };
     }
 
-    /**
-     * Pre-renders static architectural layers (night sky, distant mountains, pagodas,
-     * terrace stonework, moss tiles, and balustrades) to an offscreen 1280x720 canvas.
-     */
     bakeStaticEnvironment() {
       this.offscreenBg = document.createElement('canvas');
       this.offscreenBg.width = LOGICAL_WIDTH;
@@ -931,7 +1212,6 @@
       bctx.fillStyle = skyGrad;
       bctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-      // Subtle Stars in Upper Sky
       for (let i = 0; i < 65; i++) {
         const sx = rand() * LOGICAL_WIDTH;
         const sy = rand() * 270;
@@ -987,10 +1267,10 @@
 
       this.drawTerraceTiles(bctx, horizonY, LOGICAL_HEIGHT, rand);
 
-      // 5. Carved Stone Balustrades Along Terrace Edge
+      // 5. Carved Stone Balustrades
       this.drawStoneBalustrade(bctx, horizonY);
 
-      // 6. Stone Lantern Pillars (Toro) on Left & Right Terrace Flanks
+      // 6. Stone Lantern Pillars (Toro)
       this.lanterns.forEach((lantern) => {
         this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
       });
@@ -1278,7 +1558,6 @@
     }
 
     bindInputEvents() {
-      // Interactive Bead Hover & Click on Canvas
       this.canvas.addEventListener('mousemove', (e) => {
         if (this.currentState !== GameState.PLAYING) {
           this.canvas.style.cursor = 'default';
@@ -1301,7 +1580,6 @@
         }
       });
 
-      // Debug/Prototype state shortcuts during development
       window.addEventListener('keydown', (e) => {
         if (this.currentState !== GameState.PLAYING) return;
 
@@ -1383,14 +1661,9 @@
       this.rafId = requestAnimationFrame(tick);
     }
 
-    /**
-     * Deterministic fixed-timestep logic update
-     * @param {number} dt - Fixed delta time in seconds (1/60s)
-     */
     update(dt) {
       this.ambientPulse += dt * 2.2;
 
-      // Update Drifting Fog Layers
       for (let i = 0; i < this.fogLayers.length; i++) {
         const fog = this.fogLayers[i];
         fog.x += fog.speed * dt;
@@ -1401,7 +1674,6 @@
         }
       }
 
-      // Update Ambient Firefly & Ash Particles
       for (let i = 0; i < this.particles.length; i++) {
         const p = this.particles[i];
         p.phase += p.freq * dt;
@@ -1427,37 +1699,24 @@
       }
     }
 
-    /**
-     * Render pass in 1280x720 logical space
-     * @param {number} alpha - Sub-step interpolation factor [0..1]
-     */
     render(alpha) {
       const ctx = this.ctx;
 
-      // 1. Blit Pre-baked Imperial Terrace Gardens Backdrop
+      // 1. Pre-baked Imperial Terrace Gardens Backdrop
       ctx.drawImage(this.offscreenBg, 0, 0);
 
-      // 2. Render Drifting Mist & Fog Layers
+      // 2. Drifting Mist & Fog Layers
       this.renderFogLayers(ctx);
 
-      // 3. Render Dynamic Stone Lantern Glows & Eerie Jade Luminescence
+      // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Render Active Gameplay Jade-Tablet Abacus
+      // 4. Active Gameplay Jade-Tablet Abacus
       if (this.currentState === GameState.PLAYING) {
         this.abacus.render(ctx);
-
-        ctx.fillStyle = '#8aa69b';
-        ctx.font = '12px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(
-          'CLICK BEADS TO MATCH TARGET SUMS (HEAVEN = 5, EARTH = 1)  |  [DEV: 1 = WIN, 2 = FAIL]',
-          LOGICAL_WIDTH / 2,
-          LOGICAL_HEIGHT - 16
-        );
       }
 
-      // 5. Render Foreground Firefly & Ash Particles + Vignette
+      // 5. Foreground Firefly & Ash Particles + Vignette
       this.renderParticles(ctx);
       this.renderVignette(ctx);
     }
@@ -1491,7 +1750,6 @@
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
 
-      // A. Warm Amber-Gold Flickering Lantern Glows (Stone Toro)
       this.lanterns.forEach((lantern) => {
         const flicker =
           0.88 +
@@ -1536,10 +1794,9 @@
         ctx.fill();
       });
 
-      // B. Eerie Jade Luminescence Radiating from Center Altar / Abacus
       const jadePulse = 0.85 + Math.sin(this.ambientPulse * 1.1) * 0.15;
       const centerX = LOGICAL_WIDTH / 2;
-      const centerY = LOGICAL_HEIGHT / 2 + 28;
+      const centerY = LOGICAL_HEIGHT / 2 + 24;
       const jadeRadius = 480 * jadePulse;
 
       const jadeAura = ctx.createRadialGradient(
