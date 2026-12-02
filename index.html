@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0744: Jade Abacus</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="viewport-wrapper">
+    <div id="game-container">
+      <canvas id="gameCanvas" width="1280" height="720" aria-label="G0744: Jade Abacus Game Viewport"></canvas>
+
+      <!-- Overlaid UI Layer -->
+      <div id="ui-layer">
+        <!-- Persistent HUD -->
+        <header id="hud" class="hidden">
+          <div class="hud-group">
+            <span class="hud-label">CHAMBER</span>
+            <span id="hud-level" class="hud-value">01</span>
+          </div>
+          <div class="hud-group">
+            <span class="hud-label">RESONANCE</span>
+            <span id="hud-score" class="hud-value">0000</span>
+          </div>
+          <div class="hud-group">
+            <span class="hud-label">INTEGRITY</span>
+            <span id="hud-integrity" class="hud-value">100%</span>
+          </div>
+        </header>
+
+        <!-- State Overlay Screens -->
+        <section id="overlay-menu" class="overlay-panel active" role="dialog" aria-labelledby="title-main">
+          <p class="serial-tag">ARTIFACT // G0744</p>
+          <h1 id="title-main" class="imperial-title">JADE ABACUS</h1>
+          <p class="subtitle">ALIGN THE IMPERIAL BEADS. SEAL THE VOID.</p>
+          <button id="btn-start" class="jade-btn" type="button">INITIATE SEQUENCE</button>
+        </section>
+
+        <section id="overlay-level-complete" class="overlay-panel hidden" role="dialog" aria-labelledby="title-level-complete">
+          <p class="serial-tag">HARMONY ACHIEVED</p>
+          <h2 id="title-level-complete" class="imperial-title">CHAMBER SEALED</h2>
+          <p id="level-summary" class="subtitle">RESONANCE CALCULATION COMPLETE.</p>
+          <button id="btn-next-level" class="jade-btn" type="button">DESCEND DEEPER</button>
+        </section>
+
+        <section id="overlay-game-over" class="overlay-panel hidden" role="dialog" aria-labelledby="title-game-over">
+          <p class="serial-tag">CALCULATION FRACTURED</p>
+          <h2 id="title-game-over" class="imperial-title">DISSOLUTION</h2>
+          <p class="subtitle">THE ABACUS HAS SHATTERED INTO OBSIDIAN DUST.</p>
+          <button id="btn-retry" class="jade-btn" type="button">RECONSTRUCT</button>
+        </section>
+
+        <section id="overlay-victory" class="overlay-panel hidden" role="dialog" aria-labelledby="title-victory">
+          <p class="serial-tag">GRAND EQUILIBRIUM</p>
+          <h2 id="title-victory" class="imperial-title">ASCENSION</h2>
+          <p class="subtitle">ALL IMPERIAL CIPHERS RECONCILED.</p>
+          <button id="btn-restart" class="jade-btn" type="button">NEW CYCLE</button>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

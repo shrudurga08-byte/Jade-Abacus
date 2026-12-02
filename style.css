@@ -1,0 +1,178 @@
+:root {
+  --bg-obsidian: #0a0f0d;
+  --surface-obsidian: rgba(12, 20, 17, 0.92);
+  --jade-primary: #2ee59d;
+  --jade-dim: #165b41;
+  --jade-glow: rgba(46, 229, 157, 0.35);
+  --gold-imperial: #c8a962;
+  --crimson-fracture: #d94e4e;
+  --text-light: #e2ece8;
+  --text-muted: #769186;
+  --font-display: "Cinzel", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "Courier New", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-obsidian);
+  color: var(--text-light);
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+
+#viewport-wrapper {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #111c17 0%, var(--bg-obsidian) 78%);
+}
+
+#game-container {
+  position: relative;
+  width: min(100vw, calc(100vh * (16 / 9)));
+  height: min(100vh, calc(100vw * (9 / 16)));
+  box-shadow:
+    0 0 0 1px var(--jade-dim),
+    0 24px 64px rgba(0, 0, 0, 0.85),
+    0 0 40px rgba(46, 229, 157, 0.08);
+  background-color: var(--bg-obsidian);
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Overlaid UI Layer */
+#ui-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* HUD */
+#hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.25rem 2rem;
+  border-bottom: 1px solid rgba(46, 229, 157, 0.15);
+  background: linear-gradient(180deg, rgba(10, 15, 13, 0.85) 0%, transparent 100%);
+}
+
+.hud-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.hud-label {
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  color: var(--text-muted);
+}
+
+.hud-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--jade-primary);
+  text-shadow: 0 0 12px var(--jade-glow);
+}
+
+/* Overlay Panels */
+.overlay-panel {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem;
+  background: var(--surface-obsidian);
+  backdrop-filter: blur(4px);
+}
+
+.serial-tag {
+  font-size: 0.78rem;
+  letter-spacing: 0.35em;
+  color: var(--gold-imperial);
+  margin-bottom: 0.75rem;
+}
+
+.imperial-title {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 4.5vw, 3.75rem);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: var(--jade-primary);
+  text-shadow: 0 0 24px var(--jade-glow);
+  margin-bottom: 1rem;
+}
+
+#overlay-game-over .imperial-title {
+  color: var(--crimson-fracture);
+  text-shadow: 0 0 24px rgba(217, 78, 78, 0.35);
+}
+
+.subtitle {
+  font-size: 0.9rem;
+  letter-spacing: 0.18em;
+  color: var(--text-muted);
+  max-width: 520px;
+  line-height: 1.6;
+  margin-bottom: 2.5rem;
+}
+
+/* Imperial Jade Button */
+.jade-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  color: var(--jade-primary);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.25em;
+  padding: 0.95rem 2.25rem;
+  border: 1px solid var(--jade-primary);
+  box-shadow: inset 0 0 12px rgba(46, 229, 157, 0.12), 0 0 16px rgba(46, 229, 157, 0.15);
+  transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
+}
+
+.jade-btn:hover,
+.jade-btn:focus-visible {
+  background-color: var(--jade-primary);
+  color: var(--bg-obsidian);
+  box-shadow: 0 0 28px var(--jade-glow);
+  outline: none;
+}
+
+.jade-btn:active {
+  transform: scale(0.98);
+}
