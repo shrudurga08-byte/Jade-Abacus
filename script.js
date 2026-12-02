@@ -2,7 +2,9 @@
  * G0744: Jade Abacus
  * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
  * Procedural Imperial Terrace Gardens Renderer, Jade-Tablet Abacus,
- * Polarity-Based Spring-Physics Bead Entities, and Unified Pointer/Touch + Keyboard Controls
+ * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
+ * Ledger Lock Countdown with Psychological Horror Escalation,
+ * Cracking Stone Counterweights, and Precise 2D AABB + Circle-to-Box Collision Physics
  */
 
 (function () {
@@ -48,15 +50,107 @@
   }
 
   /**
+   * 2D Spatial Collision Primitives (AABB & Circle-to-Box)
+   */
+  const Collision2D = Object.freeze({
+    /**
+     * Axis-Aligned Bounding Box overlap & Minimum Translation Vector (MTV) test
+     */
+    intersectAABB(a, b) {
+      const dx = (a.x + a.w * 0.5) - (b.x + b.w * 0.5);
+      const dy = (a.y + a.h * 0.5) - (b.y + b.h * 0.5);
+      const combinedHalfW = (a.w + b.w) * 0.5;
+      const combinedHalfH = (a.h + b.h) * 0.5;
+
+      const overlapX = combinedHalfW - Math.abs(dx);
+      const overlapY = combinedHalfH - Math.abs(dy);
+
+      if (overlapX <= 0 || overlapY <= 0) {
+        return { hit: false, overlapX: 0, overlapY: 0, signX: 0, signY: 0 };
+      }
+
+      return {
+        hit: true,
+        overlapX,
+        overlapY,
+        signX: dx >= 0 ? 1 : -1,
+        signY: dy >= 0 ? 1 : -1
+      };
+    },
+
+    /**
+     * Exact Circle-to-AABB intersection test returning closest contact point, normal, and penetration depth
+     */
+    intersectCircleAABB(circle, box) {
+      const closestX = Math.max(box.x, Math.min(circle.x, box.x + box.w));
+      const closestY = Math.max(box.y, Math.min(circle.y, box.y + box.h));
+
+      const distX = circle.x - closestX;
+      const distY = circle.y - closestY;
+      const distSq = distX * distX + distY * distY;
+
+      if (distSq > circle.r * circle.r) {
+        return { hit: false, contactX: closestX, contactY: closestY, penetration: 0, nx: 0, ny: 0 };
+      }
+
+      const dist = Math.sqrt(distSq);
+      let nx = 0;
+      let ny = -1;
+      let penetration = circle.r - dist;
+
+      if (dist > 0.0001) {
+        nx = distX / dist;
+        ny = distY / dist;
+      } else {
+        // Circle center lies inside the AABB; resolve along shallowest exit axis
+        const leftPen = Math.abs(circle.x - box.x);
+        const rightPen = Math.abs(box.x + box.w - circle.x);
+        const topPen = Math.abs(circle.y - box.y);
+        const botPen = Math.abs(box.y + box.h - circle.y);
+        const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+
+        if (minPen === topPen) {
+          nx = 0;
+          ny = -1;
+          penetration = circle.r + topPen;
+        } else if (minPen === botPen) {
+          nx = 0;
+          ny = 1;
+          penetration = circle.r + botPen;
+        } else if (minPen === leftPen) {
+          nx = -1;
+          ny = 0;
+          penetration = circle.r + leftPen;
+        } else {
+          nx = 1;
+          ny = 0;
+          penetration = circle.r + rightPen;
+        }
+      }
+
+      return {
+        hit: true,
+        contactX: closestX,
+        contactY: closestY,
+        penetration,
+        nx,
+        ny
+      };
+    }
+  });
+
+  /**
    * Individual Interactive Bead Entity
    * Models underdamped harmonic spring physics along a vertical rod,
-   * pointer drag tracking with discrete slot snapping, and Yin/Yang polarity rendering.
+   * AABB & Circle collision hulls for chain-sliding physics and counterweight impacts.
    */
   class Bead {
-    constructor({ rodIndex, deck, slotIndex, value, polarity, restY, activeY, rx, ry }) {
+    constructor({ rodIndex, rodX, deck, slotIndex, beadSlotId, value, polarity, restY, activeY, rx, ry }) {
       this.rodIndex = rodIndex;
+      this.rodX = rodX;
       this.deck = deck; // 'HEAVEN' or 'EARTH'
       this.slotIndex = slotIndex;
+      this.beadSlotId = beadSlotId;
       this.value = value;
       this.polarity = polarity;
 
@@ -77,8 +171,43 @@
       this.hover = false;
       this.selected = false;
       this.dragging = false;
+
+      // Stable Jade Bridge & Vulnerability Telemetry
+      this.pairedWith = null;
+      this.bridgeId = null;
+      this.bridgeLockAnim = 0;
+      this.disruptionShake = 0;
+      this.resistFlash = 0;
+
       this.impactPulse = 0;
       this.phase = (rodIndex * 0.7 + slotIndex * 1.1) % (Math.PI * 2);
+    }
+
+    /**
+     * 2D Axis-Aligned Bounding Box for rod-stacking & counterweight collisions
+     */
+    getAABB() {
+      return {
+        x: this.rodX - this.rx,
+        y: this.y - this.ry,
+        w: this.rx * 2,
+        h: this.ry * 2
+      };
+    }
+
+    /**
+     * 2D Circle hull for Circle-to-Box counterweight impact detection
+     */
+    getCircleHull() {
+      return {
+        x: this.rodX,
+        y: this.y,
+        r: (this.rx + this.ry) * 0.5
+      };
+    }
+
+    get isLockedInBridge() {
+      return this.pairedWith !== null;
     }
 
     get signedValue() {
@@ -91,6 +220,10 @@
     }
 
     setState(isActive, impulse = 0, forceSnap = false) {
+      if (this.isLockedInBridge) {
+        this.resistFlash = 1.0;
+        return;
+      }
       const changed = this.active !== isActive;
       this.active = isActive;
       this.targetY = this.active ? this.activeY : this.restY;
@@ -109,6 +242,11 @@
       this.hover = false;
       this.selected = false;
       this.dragging = false;
+      this.pairedWith = null;
+      this.bridgeId = null;
+      this.bridgeLockAnim = 0;
+      this.disruptionShake = 0;
+      this.resistFlash = 0;
       this.y = restY;
       this.targetY = restY;
       this.vy = 0;
@@ -116,7 +254,7 @@
     }
 
     hitTest(px, py, rodX) {
-      const dx = (px - rodX) / (this.rx + 7);
+      const dx = (px - rodX) / (this.rx + 8);
       const dy = (py - this.y) / (this.ry + 6);
       return dx * dx + dy * dy <= 1;
     }
@@ -126,14 +264,20 @@
       if (this.impactPulse > 0) {
         this.impactPulse = Math.max(0, this.impactPulse - dt * 3.0);
       }
+      if (this.resistFlash > 0) {
+        this.resistFlash = Math.max(0, this.resistFlash - dt * 2.8);
+      }
+      if (this.disruptionShake > 0) {
+        this.disruptionShake = Math.max(0, this.disruptionShake - dt * 3.5);
+      }
 
-      // Bypass spring integration while directly manipulated by pointer drag
+      const targetLock = this.isLockedInBridge ? 1 : 0;
+      this.bridgeLockAnim += (targetLock - this.bridgeLockAnim) * Math.min(1, dt * 10);
+
       if (this.dragging) {
-        this.vy = 0;
         return;
       }
 
-      // Harmonic Spring Integration: F = -k * x - c * v
       const displacement = this.targetY - this.y;
       const springForce = displacement * this.stiffness;
       const dampingForce = -this.vy * this.damping;
@@ -152,35 +296,46 @@
       }
     }
 
-    render(ctx, rodX, pulsePhase) {
+    render(ctx, rodX, pulsePhase, horrorLevel = 0) {
       const isYin = this.polarity === Polarity.YIN;
       const rx = this.rx;
       const ry = this.ry;
+      const shakeOffset =
+        this.disruptionShake > 0
+          ? Math.sin(this.phase * 14) * 4.5 * this.disruptionShake
+          : 0;
+      const cx = rodX + shakeOffset;
       const cy = this.y;
       const pulse = 0.72 + 0.28 * Math.sin(this.phase);
       const isFocused = this.hover || this.selected || this.dragging;
 
       ctx.save();
 
-      // 1. Contact Drop Shadow (lifts slightly when dragged)
+      // 1. Contact Drop Shadow
       const shadowOffset = this.dragging ? 8 : 4.5;
       ctx.fillStyle = this.dragging ? 'rgba(0, 0, 0, 0.72)' : 'rgba(0, 0, 0, 0.6)';
       ctx.beginPath();
-      ctx.ellipse(rodX, cy + shadowOffset, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + shadowOffset, rx * 0.94, ry * 0.9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 2. Polarity Aura
-      const auraStrength = this.dragging
-        ? 0.62
-        : this.active
-          ? 0.42 + this.impactPulse * 0.35
-          : isFocused
-            ? 0.32
-            : 0.12;
+      // 2. Polarity & Bridge Stability Aura
+      const auraStrength = this.isLockedInBridge
+        ? 0.58 + this.resistFlash * 0.35
+        : this.dragging
+          ? 0.65
+          : this.active
+            ? 0.42 + this.impactPulse * 0.35
+            : isFocused
+              ? 0.32
+              : 0.12;
 
-      const auraRadius = rx * (this.active || this.dragging ? 1.8 : 1.42);
-      const auraGrad = ctx.createRadialGradient(rodX, cy, rx * 0.3, rodX, cy, auraRadius);
-      if (isYin) {
+      const auraRadius = rx * (this.isLockedInBridge || this.active ? 1.85 : 1.42);
+      const auraGrad = ctx.createRadialGradient(cx, cy, rx * 0.3, cx, cy, auraRadius);
+      if (this.isLockedInBridge) {
+        auraGrad.addColorStop(0, `rgba(110, 255, 200, ${(auraStrength * pulse).toFixed(3)})`);
+        auraGrad.addColorStop(0.55, `rgba(46, 229, 157, ${(auraStrength * 0.5).toFixed(3)})`);
+        auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else if (isYin) {
         auraGrad.addColorStop(0, `rgba(46, 229, 215, ${(auraStrength * pulse).toFixed(3)})`);
         auraGrad.addColorStop(0.6, `rgba(20, 165, 130, ${(auraStrength * 0.45).toFixed(3)})`);
         auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -194,18 +349,18 @@
       ctx.globalCompositeOperation = 'screen';
       ctx.fillStyle = auraGrad;
       ctx.beginPath();
-      ctx.arc(rodX, cy, auraRadius, 0, Math.PI * 2);
+      ctx.arc(cx, cy, auraRadius, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
       // 3. Bead Silhouette & Mineral Gradient
-      this.traceBeadShape(ctx, rodX, cy, rx, ry, isYin);
+      this.traceBeadShape(ctx, cx, cy, rx, ry, isYin);
 
       const bodyGrad = ctx.createRadialGradient(
-        rodX - rx * 0.32,
+        cx - rx * 0.32,
         cy - ry * 0.42,
         2,
-        rodX,
+        cx,
         cy,
         rx * 1.18
       );
@@ -240,38 +395,45 @@
       ctx.fill();
 
       // 4. Crisp Rim Outline
-      ctx.strokeStyle = this.dragging
-        ? '#ffffff'
-        : this.active
-          ? isYin
-            ? '#a6fff4'
-            : '#ffbe73'
-          : isFocused
-            ? '#2ee59d'
-            : isYin
-              ? 'rgba(46, 229, 200, 0.5)'
-              : 'rgba(245, 118, 72, 0.5)';
-      ctx.lineWidth = this.active || isFocused ? 1.8 : 1.25;
+      ctx.strokeStyle = this.isLockedInBridge
+        ? '#9effd6'
+        : this.dragging
+          ? '#ffffff'
+          : this.active
+            ? isYin
+              ? '#a6fff4'
+              : '#ffbe73'
+            : isFocused
+              ? '#2ee59d'
+              : isYin
+                ? 'rgba(46, 229, 200, 0.5)'
+                : 'rgba(245, 118, 72, 0.5)';
+      ctx.lineWidth = this.isLockedInBridge || this.active || isFocused ? 1.9 : 1.25;
       ctx.stroke();
 
       // 5. Internal Facet / Equatorial Groove
       ctx.strokeStyle = 'rgba(5, 10, 9, 0.55)';
       ctx.lineWidth = 1;
       if (isYin) {
-        this.traceBeadShape(ctx, rodX, cy, rx * 0.76, ry * 0.68, true);
+        this.traceBeadShape(ctx, cx, cy, rx * 0.76, ry * 0.68, true);
         ctx.stroke();
       } else {
         ctx.beginPath();
-        ctx.moveTo(rodX - rx + 4, cy);
-        ctx.quadraticCurveTo(rodX, cy + 4, rodX + rx - 4, cy);
+        ctx.moveTo(cx - rx + 4, cy);
+        ctx.quadraticCurveTo(cx, cy + 4, cx + rx - 4, cy);
         ctx.stroke();
       }
 
       // 6. Glowing Polarity Rune & Numerical Value Inscription
       const runeChar = isYin ? '陰' : '陽';
       const valLabel = isYin ? `-${this.value}` : `+${this.value}`;
+      const runeFlicker =
+        horrorLevel > 0.15
+          ? 0.65 + 0.35 * Math.sin(this.phase * 19 + this.rodIndex * 3.1)
+          : 1.0;
 
       ctx.save();
+      ctx.globalAlpha = runeFlicker;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.shadowColor = isYin ? 'rgba(60, 255, 230, 0.9)' : 'rgba(255, 145, 70, 0.9)';
@@ -283,7 +445,7 @@
         : isYin
           ? 'rgba(155, 255, 240, 0.85)'
           : 'rgba(255, 205, 155, 0.85)';
-      ctx.fillText(runeChar, rodX - 8, cy + 0.5);
+      ctx.fillText(runeChar, cx - 8, cy + 0.5);
 
       ctx.font = '700 11px monospace';
       ctx.fillStyle = this.active || this.dragging
@@ -293,20 +455,40 @@
         : isYin
           ? 'rgba(125, 235, 220, 0.85)'
           : 'rgba(255, 175, 120, 0.85)';
-      ctx.fillText(valLabel, rodX + 9, cy + 0.5);
+      ctx.fillText(valLabel, cx + 9, cy + 0.5);
       ctx.restore();
 
-      // 7. Glowing Jade Targeting Reticle when Hovered, Keyboard-Selected, or Dragged
+      // 7. Stone Lock Clasp Badge if Paired in Stable Jade Bridge
+      if (this.isLockedInBridge) {
+        this.renderBridgeClaspBadge(ctx, cx, cy, ry);
+      }
+
+      // 8. Glowing Jade Targeting Reticle
       if (isFocused) {
-        this.renderJadeReticle(ctx, rodX, cy, rx, ry, pulsePhase);
+        this.renderJadeReticle(ctx, cx, cy, rx, ry, pulsePhase);
       }
 
       ctx.restore();
     }
 
-    /**
-     * Renders an animated Imperial Jade targeting reticle around the active/hovered bead.
-     */
+    renderBridgeClaspBadge(ctx, cx, cy, ry) {
+      ctx.save();
+      const badgeY = cy - ry - 1;
+      ctx.fillStyle = '#c8a962';
+      ctx.strokeStyle = '#07140f';
+      ctx.lineWidth = 1.2;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, badgeY - 4.5);
+      ctx.lineTo(cx + 5, badgeY);
+      ctx.lineTo(cx, badgeY + 4.5);
+      ctx.lineTo(cx - 5, badgeY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     renderJadeReticle(ctx, cx, cy, rx, ry, pulsePhase) {
       const breathe = Math.sin(pulsePhase * 2.2) * 2.2;
       const padX = rx + 7 + breathe;
@@ -314,36 +496,36 @@
       const bracketLen = 7;
 
       ctx.save();
-      ctx.strokeStyle = this.dragging ? '#9effd6' : '#2ee59d';
-      ctx.shadowColor = 'rgba(46, 229, 157, 0.95)';
-      ctx.shadowBlur = this.dragging ? 14 : 9;
+      ctx.strokeStyle = this.isLockedInBridge
+        ? '#e3c778'
+        : this.dragging
+          ? '#9effd6'
+          : '#2ee59d';
+      ctx.shadowColor = this.isLockedInBridge
+        ? 'rgba(227, 199, 114, 0.95)'
+        : 'rgba(46, 229, 157, 0.95)';
+      ctx.shadowBlur = this.dragging ? 15 : 10;
       ctx.lineWidth = this.dragging ? 2.2 : 1.75;
 
-      // Four Corner Framing Brackets
       ctx.beginPath();
-      // Top-Left
       ctx.moveTo(cx - padX, cy - padY + bracketLen);
       ctx.lineTo(cx - padX, cy - padY);
       ctx.lineTo(cx - padX + bracketLen, cy - padY);
 
-      // Top-Right
       ctx.moveTo(cx + padX - bracketLen, cy - padY);
       ctx.lineTo(cx + padX, cy - padY);
       ctx.lineTo(cx + padX, cy - padY + bracketLen);
 
-      // Bottom-Right
       ctx.moveTo(cx + padX, cy + padY - bracketLen);
       ctx.lineTo(cx + padX, cy + padY);
       ctx.lineTo(cx + padX - bracketLen, cy + padY);
 
-      // Bottom-Left
       ctx.moveTo(cx - padX + bracketLen, cy + padY);
       ctx.lineTo(cx - padX, cy + padY);
       ctx.lineTo(cx - padX, cy + padY - bracketLen);
       ctx.stroke();
 
-      // Lateral Jade Diamond Pips
-      ctx.fillStyle = '#9effd6';
+      ctx.fillStyle = this.isLockedInBridge ? '#ffe49e' : '#9effd6';
       [-1, 1].forEach((dir) => {
         const px = cx + dir * (padX + 4);
         ctx.beginPath();
@@ -384,36 +566,863 @@
   }
 
   /**
+   * Cracking Stone Counterweight Hazard Entity
+   * Exposes a 2D AABB collision hull so it physically collides with active Stable Bridges
+   * (Circle-to-Box against bridge medallion/beam) and individual Beads on the rod.
+   */
+  class StoneCounterweight {
+    constructor({ id, rodIndex, rodX, anchorY, defaultImpactY, crackDuration }) {
+      this.id = id;
+      this.rodIndex = rodIndex;
+      this.rodX = rodX;
+      this.anchorY = anchorY;
+      this.suspendY = anchorY + 52;
+      this.defaultImpactY = defaultImpactY;
+
+      this.x = rodX;
+      this.y = this.suspendY;
+      this.vy = 0;
+
+      this.width = 48;
+      this.height = 42;
+
+      this.crackDuration = crackDuration;
+      this.crackProgress = 0;
+      this.warningWindow = 2.0;
+
+      this.state = 'CRACKING';
+      this.swayPhase = Math.random() * Math.PI * 2;
+      this.dustTimer = 0;
+      this.shatterTimer = 0;
+
+      this.cracks = this.generateCrackPaths();
+      this.dustParticles = [];
+      this.shatterShards = [];
+      this.snappedChainLinks = Array.from({ length: 4 }, (_, i) => ({
+        x: rodX,
+        y: anchorY + 12 + i * 11
+      }));
+    }
+
+    get isDone() {
+      return this.state === 'DONE';
+    }
+
+    get timeRemaining() {
+      const remainingRatio = Math.max(0, (100 - this.crackProgress) / 100);
+      return remainingRatio * this.crackDuration;
+    }
+
+    /**
+     * 2D Axis-Aligned Bounding Box for physical collision detection
+     */
+    getAABB() {
+      return {
+        x: this.x - this.width * 0.5,
+        y: this.y - this.height * 0.5,
+        w: this.width,
+        h: this.height
+      };
+    }
+
+    generateCrackPaths() {
+      const w = this.width;
+      const h = this.height;
+      return [
+        {
+          threshold: 10,
+          points: [
+            { x: -w * 0.15, y: -h * 0.45 },
+            { x: -w * 0.04, y: -h * 0.15 },
+            { x: -w * 0.22, y: h * 0.12 },
+            { x: -w * 0.08, y: h * 0.45 }
+          ]
+        },
+        {
+          threshold: 30,
+          points: [
+            { x: w * 0.22, y: -h * 0.42 },
+            { x: w * 0.08, y: -h * 0.05 },
+            { x: w * 0.26, y: h * 0.2 },
+            { x: w * 0.12, y: h * 0.45 }
+          ]
+        },
+        {
+          threshold: 55,
+          points: [
+            { x: -w * 0.45, y: -h * 0.05 },
+            { x: -w * 0.04, y: -h * 0.15 },
+            { x: w * 0.08, y: -h * 0.05 },
+            { x: w * 0.45, y: h * 0.06 }
+          ]
+        },
+        {
+          threshold: 75,
+          points: [
+            { x: -w * 0.22, y: h * 0.12 },
+            { x: 0, y: h * 0.24 },
+            { x: w * 0.26, y: h * 0.2 }
+          ]
+        }
+      ];
+    }
+
+    spawnDustParticle(isWarningBurst = false) {
+      this.dustParticles.push({
+        x: this.x + (Math.random() - 0.5) * (this.width * 0.85),
+        y: this.y + this.height * 0.45,
+        vx: (Math.random() - 0.5) * (isWarningBurst ? 26 : 12),
+        vy: isWarningBurst ? 55 + Math.random() * 65 : 28 + Math.random() * 35,
+        size: isWarningBurst ? 1.8 + Math.random() * 2.2 : 1.2 + Math.random() * 1.4,
+        alpha: isWarningBurst ? 0.85 : 0.5,
+        life: 1.0
+      });
+    }
+
+    shatterAt(impactX, impactY, cushioned = false) {
+      this.x = impactX;
+      this.y = impactY;
+      this.state = 'SHATTERING';
+      this.shatterTimer = 0.85;
+
+      const shardCount = 24;
+      for (let i = 0; i < shardCount; i++) {
+        const angle = -Math.PI + Math.random() * Math.PI;
+        const speed = 110 + Math.random() * 260;
+        this.shatterShards.push({
+          x: impactX + (Math.random() - 0.5) * 32,
+          y: impactY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 70,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 14,
+          size: 3 + Math.random() * 5.5,
+          isGlowing: i % 2 === 0,
+          cushioned,
+          life: 1.0
+        });
+      }
+    }
+
+    update(dt) {
+      for (let i = this.dustParticles.length - 1; i >= 0; i--) {
+        const d = this.dustParticles[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.vy += 90 * dt;
+        d.life -= dt * 1.35;
+        if (d.life <= 0) {
+          this.dustParticles.splice(i, 1);
+        }
+      }
+
+      for (let i = this.shatterShards.length - 1; i >= 0; i--) {
+        const s = this.shatterShards[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vy += 680 * dt;
+        s.rot += s.vRot * dt;
+        s.life -= dt * 1.4;
+        if (s.life <= 0) {
+          this.shatterShards.splice(i, 1);
+        }
+      }
+
+      if (this.state === 'CRACKING' || this.state === 'WARNING') {
+        const ratePerSec = 100 / this.crackDuration;
+        this.crackProgress = Math.min(100, this.crackProgress + ratePerSec * dt);
+        this.swayPhase += dt * (this.state === 'WARNING' ? 28.0 : 4.5);
+
+        const rem = this.timeRemaining;
+        if (rem <= this.warningWindow && this.state === 'CRACKING') {
+          this.state = 'WARNING';
+        }
+
+        if (this.state === 'WARNING') {
+          const urgency = 1 - rem / this.warningWindow;
+          const shakeAmp = 2.0 + urgency * 4.5;
+          this.x = this.rodX + Math.sin(this.swayPhase) * shakeAmp;
+          this.y = this.suspendY + Math.cos(this.swayPhase * 1.7) * (1.0 + urgency * 2.0);
+
+          this.dustTimer -= dt;
+          if (this.dustTimer <= 0) {
+            this.dustTimer = Math.max(0.025, 0.085 - urgency * 0.055);
+            this.spawnDustParticle(true);
+          }
+        } else {
+          this.x = this.rodX + Math.sin(this.swayPhase) * (1.2 + (this.crackProgress / 100) * 1.4);
+          this.y = this.suspendY;
+
+          if (this.crackProgress > 35) {
+            this.dustTimer -= dt;
+            if (this.dustTimer <= 0) {
+              this.dustTimer = 0.25 - (this.crackProgress / 100) * 0.14;
+              this.spawnDustParticle(false);
+            }
+          }
+        }
+
+        if (this.crackProgress >= 100) {
+          this.state = 'FALLING';
+          this.x = this.rodX;
+          this.vy = 260;
+        }
+        return;
+      }
+
+      if (this.state === 'FALLING') {
+        this.vy += 1950 * dt;
+        this.y += this.vy * dt;
+
+        if (Math.random() < 0.75) {
+          this.spawnDustParticle(true);
+        }
+        return;
+      }
+
+      if (this.state === 'SHATTERING') {
+        this.shatterTimer -= dt;
+        this.snappedChainLinks.forEach((lnk, idx) => {
+          lnk.x += (this.rodX - lnk.x) * Math.min(1, dt * 6);
+          lnk.y = this.anchorY + 12 + idx * 11;
+        });
+
+        if (this.shatterTimer <= 0 && this.shatterShards.length === 0) {
+          this.state = 'DONE';
+        }
+      }
+    }
+
+    render(ctx) {
+      ctx.save();
+
+      if (this.state === 'WARNING' || this.state === 'FALLING') {
+        const rem = this.timeRemaining;
+        const urgency = this.state === 'FALLING' ? 1 : 1 - rem / this.warningWindow;
+        const flash = 0.55 + 0.45 * Math.sin(this.swayPhase * 1.4);
+
+        const beamGrad = ctx.createLinearGradient(0, this.y, 0, this.defaultImpactY + 180);
+        beamGrad.addColorStop(0.0, `rgba(255, 92, 56, ${(0.28 * urgency * flash).toFixed(3)})`);
+        beamGrad.addColorStop(0.6, `rgba(217, 56, 41, ${(0.16 * urgency * flash).toFixed(3)})`);
+        beamGrad.addColorStop(1.0, 'rgba(217, 56, 41, 0)');
+
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(this.rodX - 24, this.y, 48, Math.max(0, this.defaultImpactY + 180 - this.y));
+
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 115, 75, ${(0.75 + 0.25 * flash).toFixed(3)})`;
+        ctx.shadowColor = 'rgba(255, 80, 45, 0.9)';
+        ctx.shadowBlur = 10;
+        const wy = this.defaultImpactY - 12 + Math.sin(this.swayPhase) * 3;
+        ctx.beginPath();
+        ctx.moveTo(this.rodX - 10, wy - 7);
+        ctx.lineTo(this.rodX + 10, wy - 7);
+        ctx.lineTo(this.rodX, wy + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = '#1f2b27';
+      ctx.strokeStyle = '#c8a962';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.rodX, this.anchorY + 6, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (this.state === 'CRACKING' || this.state === 'WARNING') {
+        this.renderFrayedChain(ctx);
+      } else if (this.state === 'SHATTERING') {
+        this.renderSnappedChain(ctx);
+      }
+
+      for (let i = 0; i < this.dustParticles.length; i++) {
+        const d = this.dustParticles[i];
+        ctx.fillStyle = `rgba(185, 195, 180, ${(d.alpha * d.life).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (this.state === 'CRACKING' || this.state === 'WARNING' || this.state === 'FALLING') {
+        this.renderStoneBlock(ctx);
+      }
+
+      for (let i = 0; i < this.shatterShards.length; i++) {
+        const s = this.shatterShards[i];
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.rot);
+        ctx.globalAlpha = Math.max(0, s.life);
+
+        if (s.isGlowing) {
+          ctx.fillStyle = s.cushioned ? '#2ee59d' : '#ff7b39';
+          ctx.shadowColor = s.cushioned ? 'rgba(46, 229, 157, 0.9)' : 'rgba(255, 100, 45, 0.9)';
+          ctx.shadowBlur = 8;
+        } else {
+          ctx.fillStyle = '#1b2924';
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(-s.size, -s.size * 0.6);
+        ctx.lineTo(s.size * 0.8, -s.size * 0.8);
+        ctx.lineTo(s.size, s.size * 0.7);
+        ctx.lineTo(-s.size * 0.5, s.size * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    renderFrayedChain(ctx) {
+      const topX = this.rodX;
+      const topY = this.anchorY + 10;
+      const botX = this.x;
+      const botY = this.y - this.height * 0.5;
+      const pct = this.crackProgress / 100;
+
+      ctx.save();
+
+      ctx.strokeStyle = this.state === 'WARNING' ? '#d96b43' : '#7a6845';
+      ctx.lineWidth = Math.max(1.2, 3.2 - pct * 1.8);
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(botX, botY);
+      ctx.stroke();
+
+      const fiberCount = Math.floor(2 + pct * 6);
+      ctx.strokeStyle = '#a89264';
+      ctx.lineWidth = 1;
+      for (let f = 0; f < fiberCount; f++) {
+        const t = 0.2 + (f / Math.max(1, fiberCount)) * 0.65;
+        const fx = topX + (botX - topX) * t;
+        const fy = topY + (botY - topY) * t;
+        const dir = f % 2 === 0 ? 1 : -1;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + dir * (5 + pct * 7), fy + 5);
+        ctx.stroke();
+      }
+
+      const links = 5;
+      for (let i = 0; i < links; i++) {
+        const t = (i + 0.5) / links;
+        const lx = topX + (botX - topX) * t;
+        const ly = topY + (botY - topY) * t;
+
+        ctx.strokeStyle = this.state === 'WARNING' ? '#ff9966' : '#587067';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (i % 2 === 0) {
+          ctx.ellipse(lx, ly, 3.2, 6.5, 0, 0, Math.PI * 2);
+        } else {
+          ctx.moveTo(lx, ly - 5.5);
+          ctx.lineTo(lx, ly + 5.5);
+        }
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    renderSnappedChain(ctx) {
+      ctx.save();
+      ctx.strokeStyle = '#587067';
+      ctx.lineWidth = 2;
+      this.snappedChainLinks.forEach((lnk, i) => {
+        ctx.beginPath();
+        ctx.ellipse(lnk.x, lnk.y, 3, 5.5, (i % 2 === 0 ? 1 : -1) * 0.2, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    renderStoneBlock(ctx) {
+      const w = this.width;
+      const h = this.height;
+      const left = this.x - w / 2;
+      const top = this.y - h / 2;
+      const pct = this.crackProgress / 100;
+      const isWarning = this.state === 'WARNING';
+
+      ctx.save();
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillRect(left + 3, top + 5, w, h);
+
+      const stoneGrad = ctx.createLinearGradient(left, top, left + w, top + h);
+      stoneGrad.addColorStop(0.0, '#23332d');
+      stoneGrad.addColorStop(0.5, '#15211d');
+      stoneGrad.addColorStop(1.0, '#0b120f');
+      ctx.fillStyle = stoneGrad;
+
+      ctx.beginPath();
+      ctx.moveTo(left + 5, top);
+      ctx.lineTo(left + w - 5, top);
+      ctx.lineTo(left + w, top + h);
+      ctx.lineTo(left, top + h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#3a4a44';
+      ctx.fillRect(left + 4, top, w - 8, 5);
+      ctx.fillRect(left, top + h - 5, w, 5);
+
+      ctx.strokeStyle = isWarning ? '#ff7b54' : '#4a665b';
+      ctx.lineWidth = isWarning ? 1.8 : 1.2;
+      ctx.stroke();
+
+      if (pct > 0.05) {
+        const pulse = 0.75 + 0.25 * Math.sin(this.swayPhase * (isWarning ? 1.8 : 0.8));
+        const glowAlpha = Math.min(1, pct * 1.15) * pulse;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.shadowColor = isWarning
+          ? 'rgba(255, 70, 35, 0.95)'
+          : 'rgba(255, 135, 50, 0.85)';
+        ctx.shadowBlur = 4 + pct * 12;
+
+        this.cracks.forEach((crack) => {
+          if (this.crackProgress < crack.threshold) return;
+          const localStrength = Math.min(1, (this.crackProgress - crack.threshold) / 35);
+
+          ctx.strokeStyle = isWarning
+            ? `rgba(255, 210, 160, ${(glowAlpha * localStrength).toFixed(3)})`
+            : `rgba(255, 118, 56, ${(glowAlpha * localStrength).toFixed(3)})`;
+          ctx.lineWidth = 1.1 + localStrength * 1.4;
+
+          ctx.beginPath();
+          crack.points.forEach((pt, idx) => {
+            const px = this.x + pt.x;
+            const py = this.y + pt.y;
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      ctx.font = '700 13px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isWarning ? '#ffaa88' : 'rgba(200, 169, 98, 0.75)';
+      ctx.fillText('鎮', this.x, this.y - 3);
+
+      ctx.font = '700 9px monospace';
+      ctx.fillStyle = isWarning ? '#ffffff' : 'rgba(180, 205, 195, 0.8)';
+      ctx.fillText(`${Math.floor(this.crackProgress)}%`, this.x, this.y + 11);
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Ledger Lock Scroll & Stone Seal Countdown System
+   */
+  class LedgerLockSystem {
+    constructor() {
+      this.maxDuration = 60.0;
+      this.remaining = 60.0;
+      this.horrorIntensity = 0;
+      this.heartbeatPhase = 0;
+      this.heartbeatPulse = 0;
+      this.runeFlickerAlpha = 1;
+      this.microShakeX = 0;
+      this.microShakeY = 0;
+
+      this.isSlamming = false;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+      this.onSlamImpact = null;
+      this.onSlamComplete = null;
+    }
+
+    reset(duration = 60.0) {
+      this.maxDuration = duration;
+      this.remaining = duration;
+      this.horrorIntensity = 0;
+      this.heartbeatPhase = 0;
+      this.heartbeatPulse = 0;
+      this.runeFlickerAlpha = 1;
+      this.microShakeX = 0;
+      this.microShakeY = 0;
+      this.isSlamming = false;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+    }
+
+    get ratio() {
+      return Math.max(0, Math.min(1, this.remaining / this.maxDuration));
+    }
+
+    beginStoneSlam() {
+      if (this.isSlamming) return;
+      this.isSlamming = true;
+      this.slamProgress = 0;
+      this.slamImpactTriggered = false;
+      this.slamCompleted = false;
+    }
+
+    update(dt) {
+      if (this.isSlamming) {
+        this.slamProgress += dt * 1.15;
+
+        if (this.slamProgress >= 0.36 && !this.slamImpactTriggered) {
+          this.slamImpactTriggered = true;
+          if (typeof this.onSlamImpact === 'function') {
+            this.onSlamImpact();
+          }
+        }
+
+        if (this.slamProgress >= 1.0 && !this.slamCompleted) {
+          this.slamCompleted = true;
+          if (typeof this.onSlamComplete === 'function') {
+            this.onSlamComplete();
+          }
+        }
+        return;
+      }
+
+      this.remaining = Math.max(0, this.remaining - dt);
+      const r = this.ratio;
+
+      if (r < 0.4) {
+        this.horrorIntensity = Math.min(1, (0.4 - r) / 0.4);
+      } else {
+        this.horrorIntensity = 0;
+      }
+
+      if (this.horrorIntensity > 0) {
+        const beatHz = 1.2 + this.horrorIntensity * 1.4;
+        this.heartbeatPhase = (this.heartbeatPhase + dt * beatHz) % 1.0;
+
+        const lub = Math.exp(-Math.pow((this.heartbeatPhase - 0.12) / 0.045, 2));
+        const dub = 0.68 * Math.exp(-Math.pow((this.heartbeatPhase - 0.28) / 0.045, 2));
+        this.heartbeatPulse = Math.max(lub, dub) * this.horrorIntensity;
+
+        const flickerNoise =
+          Math.sin(this.heartbeatPhase * 47.0) * Math.cos(this.remaining * 31.0);
+        if (flickerNoise > 0.68 - this.horrorIntensity * 0.35) {
+          this.runeFlickerAlpha = 0.25 + Math.random() * 0.45;
+        } else {
+          this.runeFlickerAlpha = 1.0 - this.horrorIntensity * 0.15;
+        }
+
+        const shakeMag = (0.45 + this.horrorIntensity * 1.65) * (0.35 + this.heartbeatPulse * 1.4);
+        this.microShakeX = (Math.random() - 0.5) * 2 * shakeMag;
+        this.microShakeY = (Math.random() - 0.5) * 2 * shakeMag;
+      } else {
+        this.heartbeatPulse = 0;
+        this.runeFlickerAlpha = 1.0;
+        this.microShakeX = 0;
+        this.microShakeY = 0;
+      }
+
+      if (this.remaining <= 0 && !this.isSlamming) {
+        this.beginStoneSlam();
+      }
+    }
+
+    renderScrollBar(ctx, abacusY) {
+      const trackWidth = 640;
+      const trackHeight = 22;
+      const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
+      const trackY = abacusY - 122;
+
+      const r = this.ratio;
+      const dread = this.horrorIntensity;
+      const pulseScale = 1 + this.heartbeatPulse * 0.035;
+
+      ctx.save();
+
+      if (dread > 0) {
+        ctx.translate(LOGICAL_WIDTH / 2, trackY + trackHeight / 2);
+        ctx.scale(pulseScale, pulseScale);
+        ctx.translate(-LOGICAL_WIDTH / 2, -(trackY + trackHeight / 2));
+      }
+
+      ctx.fillStyle = '#070c0a';
+      ctx.fillRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
+
+      ctx.strokeStyle =
+        dread > 0
+          ? `rgba(217, 78, 78, ${(0.55 + this.heartbeatPulse * 0.45).toFixed(3)})`
+          : 'rgba(200, 169, 98, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(trackX - 8, trackY - 3, trackWidth + 16, trackHeight + 6);
+
+      const openWidth = Math.max(0, trackWidth * r);
+      if (openWidth > 0) {
+        const scrollGrad = ctx.createLinearGradient(trackX, trackY, trackX + openWidth, trackY);
+        if (dread > 0) {
+          scrollGrad.addColorStop(0.0, '#2e1111');
+          scrollGrad.addColorStop(0.65, '#6e1d1d');
+          scrollGrad.addColorStop(1.0, '#d94e4e');
+        } else {
+          scrollGrad.addColorStop(0.0, '#133327');
+          scrollGrad.addColorStop(0.7, '#22664c');
+          scrollGrad.addColorStop(1.0, '#2ee59d');
+        }
+        ctx.fillStyle = scrollGrad;
+        ctx.fillRect(trackX, trackY, openWidth, trackHeight);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(trackX, trackY, openWidth, trackHeight);
+        ctx.clip();
+
+        ctx.globalAlpha = this.runeFlickerAlpha;
+        ctx.strokeStyle =
+          dread > 0 ? 'rgba(255, 175, 155, 0.25)' : 'rgba(158, 255, 214, 0.22)';
+        ctx.lineWidth = 1;
+        for (let gx = trackX + 24; gx < trackX + trackWidth; gx += 24) {
+          ctx.beginPath();
+          ctx.moveTo(gx, trackY + 2);
+          ctx.lineTo(gx, trackY + trackHeight - 2);
+          ctx.stroke();
+        }
+
+        ctx.font = '700 11px serif';
+        ctx.fillStyle = dread > 0 ? 'rgba(255, 210, 195, 0.45)' : 'rgba(200, 255, 230, 0.35)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const scrollChant = '天干地支 • 陰陽平衡 • 算盤封印 • 命數將盡 • 因果簿鎖 • ';
+        ctx.fillText(scrollChant.repeat(3), trackX + 10, trackY + trackHeight * 0.5 + 1);
+        ctx.restore();
+      }
+
+      const closedX = trackX + openWidth;
+      const closedW = trackWidth - openWidth;
+      if (closedW > 0) {
+        ctx.fillStyle = 'rgba(4, 7, 6, 0.92)';
+        ctx.fillRect(closedX, trackY, closedW, trackHeight);
+      }
+
+      this.drawScrollRoller(ctx, trackX - 8, trackY - 4, 12, trackHeight + 8, false, dread);
+
+      const rollerX = trackX + openWidth - 6;
+      this.drawScrollRoller(ctx, rollerX, trackY - 5, 14, trackHeight + 10, true, dread);
+
+      ctx.save();
+      ctx.globalAlpha = dread > 0 ? Math.max(0.55, this.runeFlickerAlpha) : 1.0;
+      ctx.font = '700 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = dread > 0 ? '#ffb8a8' : '#e2ece8';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+      ctx.shadowBlur = 5;
+
+      const statusText =
+        dread > 0
+          ? `⚠ LEDGER SEAL CLOSING: ${this.remaining.toFixed(1)}s ⚠`
+          : `IMPERIAL LEDGER SEAL  •  ${this.remaining.toFixed(1)}s`;
+      ctx.fillText(statusText, LOGICAL_WIDTH / 2, trackY - 11);
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    drawScrollRoller(ctx, x, y, w, h, isSealClasp, dread) {
+      ctx.save();
+      const grad = ctx.createLinearGradient(x, y, x + w, y);
+      grad.addColorStop(0.0, '#182420');
+      grad.addColorStop(0.45, isSealClasp ? '#d6b66b' : '#426b5c');
+      grad.addColorStop(1.0, '#0d1412');
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = dread > 0 && isSealClasp ? '#ff6b6b' : '#060a08';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x, y, w, h);
+
+      if (isSealClasp) {
+        const midX = x + w * 0.5;
+        const midY = y + h * 0.5;
+        ctx.fillStyle = dread > 0 ? '#b82525' : '#145940';
+        ctx.beginPath();
+        ctx.arc(midX, midY, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = dread > 0 ? '#ff9c8a' : '#2ee59d';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.font = '700 10px serif';
+        ctx.fillStyle = '#fff2d6';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('封', midX, midY + 0.5);
+      }
+
+      ctx.restore();
+    }
+
+    renderHorrorAtmosphere(ctx) {
+      if (this.horrorIntensity <= 0 && !this.isSlamming) return;
+
+      const dread = this.isSlamming ? 1.0 : this.horrorIntensity;
+      const pulse = this.heartbeatPulse;
+
+      ctx.save();
+
+      const innerRadius = LOGICAL_WIDTH * (0.36 - dread * 0.14 - pulse * 0.04);
+      const outerRadius = LOGICAL_WIDTH * 0.72;
+
+      const vig = ctx.createRadialGradient(
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        Math.max(40, innerRadius),
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        outerRadius
+      );
+
+      const crimsonAlpha = (dread * 0.34 + pulse * 0.28).toFixed(3);
+      const shadowAlpha = (0.45 + dread * 0.45).toFixed(3);
+
+      vig.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(0.55, `rgba(110, 14, 18, ${(crimsonAlpha * 0.55).toFixed(3)})`);
+      vig.addColorStop(0.85, `rgba(155, 22, 26, ${crimsonAlpha})`);
+      vig.addColorStop(1.0, `rgba(4, 3, 4, ${shadowAlpha})`);
+
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const runeAlpha = (dread * 0.42 * this.runeFlickerAlpha + pulse * 0.2).toFixed(3);
+      ctx.font = '700 26px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgba(225, 65, 65, ${runeAlpha})`;
+      ctx.shadowColor = 'rgba(225, 45, 45, 0.85)';
+      ctx.shadowBlur = 14;
+
+      const leftRunes = ['封', '印', '絶', '命', '終'];
+      const rightRunes = ['簿', '鎖', '業', '罰', '滅'];
+
+      for (let i = 0; i < leftRunes.length; i++) {
+        const ry = 155 + i * 105;
+        ctx.fillText(leftRunes[i], 38, ry);
+        ctx.fillText(rightRunes[i], LOGICAL_WIDTH - 38, ry);
+      }
+
+      ctx.restore();
+    }
+
+    renderStoneSlamOverlay(ctx) {
+      if (!this.isSlamming) return;
+
+      const dropPhase = Math.min(1, this.slamProgress / 0.36);
+      const easedDrop = Math.pow(dropPhase, 3);
+      const halfHeight = LOGICAL_HEIGHT / 2;
+      const slabOffset = (1 - easedDrop) * halfHeight;
+
+      const topSlabBottom = halfHeight - slabOffset;
+      const bottomSlabTop = halfHeight + slabOffset;
+
+      ctx.save();
+
+      const topGrad = ctx.createLinearGradient(0, topSlabBottom - halfHeight, 0, topSlabBottom);
+      topGrad.addColorStop(0.0, '#050807');
+      topGrad.addColorStop(0.85, '#0d1714');
+      topGrad.addColorStop(1.0, '#182b24');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(0, topSlabBottom - halfHeight, LOGICAL_WIDTH, halfHeight);
+
+      const botGrad = ctx.createLinearGradient(0, bottomSlabTop, 0, bottomSlabTop + halfHeight);
+      botGrad.addColorStop(0.0, '#182b24');
+      botGrad.addColorStop(0.15, '#0d1714');
+      botGrad.addColorStop(1.0, '#050807');
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, halfHeight);
+
+      ctx.fillStyle = '#c8a962';
+      ctx.fillRect(0, topSlabBottom - 5, LOGICAL_WIDTH, 5);
+      ctx.fillRect(0, bottomSlabTop, LOGICAL_WIDTH, 5);
+
+      if (this.slamImpactTriggered) {
+        const postImpact = Math.min(1, (this.slamProgress - 0.36) / 0.64);
+        const flashAlpha = Math.max(0, 1 - postImpact * 2.5);
+
+        if (flashAlpha > 0) {
+          ctx.fillStyle = `rgba(217, 78, 78, ${(flashAlpha * 0.55).toFixed(3)})`;
+          ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        }
+
+        const cx = LOGICAL_WIDTH / 2;
+        const cy = LOGICAL_HEIGHT / 2;
+
+        ctx.save();
+        ctx.fillStyle = '#090e0c';
+        ctx.strokeStyle = '#d94e4e';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = 'rgba(217, 78, 78, 0.9)';
+        ctx.shadowBlur = 24;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 64);
+        ctx.lineTo(cx + 64, cy);
+        ctx.lineTo(cx, cy + 64);
+        ctx.lineTo(cx - 64, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 34px serif';
+        ctx.fillStyle = '#ff6b6b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('封印', cx, cy + 2);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Modular Jade-Tablet Abacus Assembly
-   * Supports smooth click/touch-and-drag along vertical tracks with discrete slot snapping,
-   * full keyboard navigation (Arrows / WASD + Space / Enter), and glowing jade reticle selection.
+   * Enforces:
+   * 1. Continuous 2D AABB chain-sliding collision resolution between beads on the same rod
+   *    (neither Heaven nor Earth beads can overlap; sliding one pushes neighbors smoothly).
+   * 2. Circle-to-Box & AABB collision detection between falling StoneCounterweights and
+   *    active Stable Jade Bridges or individual Beads, spawning impact sparks, shockwave rings,
+   *    and spring velocity knockback.
    */
   class JadeAbacus {
     constructor(options = {}) {
       this.columns = options.columns || 9;
       this.width = options.width || 920;
-      this.height = options.height || 505;
+      this.height = options.height || 455;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 24;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 78;
 
       // Internal Structural Geometry
-      this.frameThickness = 24;
-      this.headerHeight = 52;
-      this.footerHeight = 46;
+      this.frameThickness = 22;
+      this.headerHeight = 48;
+      this.footerHeight = 42;
       this.beamThickness = 14;
 
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 106;
+      this.beamY = this.innerTop + 96;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
       // Bead Dimensions
       this.beadRx = 27;
-      this.beadRy = 14;
-      this.beadStep = 33;
+      this.beadRy = 13;
+      this.beadStep = 30;
 
       // Procedural Vein Texture Cache
       this.veinTexture = this.bakeJadeVeins();
@@ -421,12 +1430,24 @@
       // Column & Selection State
       this.rods = [];
       this.pulsePhase = 0;
-      this.selectedRodIndex = 4; // Center column default
-      this.selectedBeadIndex = 1; // Topmost Earth bead default (0 = Heaven, 1..4 = Earth)
+      this.selectedRodIndex = 4;
+      this.selectedBeadIndex = 1;
       this.hoveredBead = null;
 
-      // Active Dragging State
+      // Active Dragging, Ripples, Shockwaves, Sparks, Bridges & Floating Telemetry
       this.dragState = null;
+      this.snapRipples = [];
+      this.shockwaves = [];
+      this.impactSparks = [];
+      this.bridges = [];
+      this.floatingNotices = [];
+      this.onBridgeFormed = null;
+      this.onCounterweightImpact = null;
+
+      // Cracking Stone Counterweights Hazard Management
+      this.counterweights = [];
+      this.spawnTimer = 3.0;
+      this.currentLevel = 1;
 
       this.initRods();
       this.syncSelectionFlags();
@@ -445,13 +1466,17 @@
           isMatched: false,
           matchGlow: 0,
           sumPulse: 0,
+          impactFlash: 0,
+          cushionedFlash: 0,
           beads: []
         };
 
         const heavenBead = new Bead({
           rodIndex: c,
+          rodX,
           deck: 'HEAVEN',
           slotIndex: 0,
+          beadSlotId: 0,
           value: 5,
           polarity: Polarity.YANG,
           restY: this.getHeavenRestY(false),
@@ -465,8 +1490,10 @@
           (val, idx) =>
             new Bead({
               rodIndex: c,
+              rodX,
               deck: 'EARTH',
               slotIndex: idx,
+              beadSlotId: idx + 1,
               value: val,
               polarity: idx % 2 === 0 ? Polarity.YANG : Polarity.YIN,
               restY: this.getEarthRestY(idx, false),
@@ -485,14 +1512,14 @@
     }
 
     getHeavenRestY(active) {
-      const topLimit = this.innerTop + this.beadRy + 12;
-      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 5;
+      const topLimit = this.innerTop + this.beadRy + 10;
+      const beamLimit = this.beamY - this.beamThickness / 2 - this.beadRy - 4;
       return active ? beamLimit : topLimit;
     }
 
     getEarthRestY(beadIndex, active) {
-      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 6;
-      const bottomLimit = this.innerBottom - this.beadRy - 12;
+      const beamLimit = this.beamY + this.beamThickness / 2 + this.beadRy + 5;
+      const bottomLimit = this.innerBottom - this.beadRy - 10;
       if (active) {
         return beamLimit + beadIndex * this.beadStep;
       }
@@ -544,11 +1571,28 @@
     }
 
     loadChamberCipher(level = 1) {
+      this.currentLevel = level;
       const rand = createSeededRandom(9000 + level * 137);
       this.dragState = null;
+      this.snapRipples = [];
+      this.shockwaves = [];
+      this.impactSparks = [];
+      this.bridges = [];
+      this.floatingNotices = [];
+      this.counterweights = [];
 
-      this.rods.forEach((rod) => {
-        rod.heavenBead.polarity = rand() < 0.65 ? Polarity.YANG : Polarity.YIN;
+      this.rods.forEach((rod, cIdx) => {
+        rod.impactFlash = 0;
+        rod.cushionedFlash = 0;
+        const preferYang = cIdx % 2 === 0;
+        rod.heavenBead.polarity =
+          rand() < 0.72
+            ? preferYang
+              ? Polarity.YANG
+              : Polarity.YIN
+            : preferYang
+              ? Polarity.YIN
+              : Polarity.YANG;
         rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
 
         let yinCount = rod.heavenBead.polarity === Polarity.YIN ? 1 : 0;
@@ -560,7 +1604,15 @@
           } else if (idx === 3 && yangCount === 0) {
             eb.polarity = Polarity.YANG;
           } else {
-            eb.polarity = rand() < 0.5 ? Polarity.YANG : Polarity.YIN;
+            const altYang = (cIdx + idx) % 2 === 0;
+            eb.polarity =
+              rand() < 0.75
+                ? altYang
+                  ? Polarity.YANG
+                  : Polarity.YIN
+                : altYang
+                  ? Polarity.YIN
+                  : Polarity.YANG;
           }
 
           if (eb.polarity === Polarity.YIN) yinCount++;
@@ -568,22 +1620,35 @@
 
           eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
         });
+      });
 
-        const heavenActive = rand() < 0.55;
-        const earthActiveCount = Math.floor(rand() * 5);
-        let target = heavenActive ? rod.heavenBead.signedValueWhenActive() : 0;
-        for (let k = 0; k < earthActiveCount; k++) {
-          const eb = rod.earthBeads[k];
-          target += eb.polarity === Polarity.YANG ? eb.value : -eb.value;
+      const solutionStates = this.rods.map(() => ({
+        heaven: rand() < 0.5,
+        earthCount: 1 + Math.floor(rand() * 3)
+      }));
+
+      const bridgeCol = Math.min(this.columns - 2, 1 + Math.floor(rand() * (this.columns - 3)));
+      const sharedRow = 0;
+      if (
+        this.rods[bridgeCol].earthBeads[sharedRow].polarity !==
+        this.rods[bridgeCol + 1].earthBeads[sharedRow].polarity
+      ) {
+        solutionStates[bridgeCol].earthCount = Math.max(1, solutionStates[bridgeCol].earthCount);
+        solutionStates[bridgeCol + 1].earthCount = Math.max(
+          1,
+          solutionStates[bridgeCol + 1].earthCount
+        );
+      }
+
+      this.rods.forEach((rod, cIdx) => {
+        const sol = solutionStates[cIdx];
+        let target = sol.heaven ? rod.heavenBead.signedValueWhenActive() : 0;
+        for (let k = 0; k < sol.earthCount; k++) {
+          target += rod.earthBeads[k].signedValueWhenActive();
         }
-
         if (target === 0) {
-          target =
-            rod.earthBeads[0].polarity === Polarity.YANG
-              ? rod.earthBeads[0].value
-              : -rod.earthBeads[0].value;
+          target = rod.earthBeads[0].signedValueWhenActive();
         }
-
         rod.targetSum = target;
         this.recalculateRod(rod, false);
       });
@@ -591,6 +1656,350 @@
       this.selectedRodIndex = Math.floor(this.columns / 2);
       this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
+
+      this.spawnCounterweight(Math.floor(rand() * this.columns));
+      if (level >= 2) {
+        this.spawnCounterweight((this.counterweights[0].rodIndex + 4) % this.columns);
+      }
+      this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. 2D AABB Rod Bead Chain-Sliding Collision Solver
+    // -------------------------------------------------------------------------
+
+    /**
+     * Resolves 2D AABB overlaps between adjacent beads on every rod as well as
+     * frame & reckoning-bar hard bounds, transferring momentum smoothly so beads
+     * push one another cleanly without ever overlapping.
+     */
+    solveRodBeadCollisions(rod) {
+      const minGap = 2.0; // Crisp visual clearance between adjacent bead rims
+
+      // A. Clamp Heaven Bead between Inner Top Frame and Reckoning Bar Top Edge
+      const hb = rod.heavenBead;
+      const heavenTopLimit = this.innerTop + hb.ry + 4;
+      const heavenBotLimit = this.beamY - this.beamThickness * 0.5 - hb.ry - 2;
+      if (hb.y < heavenTopLimit) {
+        hb.y = heavenTopLimit;
+        if (hb.vy < 0) hb.vy *= -0.25;
+      } else if (hb.y > heavenBotLimit) {
+        hb.y = heavenBotLimit;
+        if (hb.vy > 0) hb.vy *= -0.25;
+      }
+
+      // B. Iterative 2D AABB Chain-Sliding Solver for Earth Beads (0 = top .. 3 = bottom)
+      const earthTopLimit = this.beamY + this.beamThickness * 0.5 + this.beadRy + 3;
+      const earthBotLimit = this.innerBottom - this.beadRy - 4;
+
+      for (let iter = 0; iter < 4; iter++) {
+        // Clamp extreme Earth beads to Reckoning Beam & Bottom Frame AABBs
+        const first = rod.earthBeads[0];
+        if (first.y < earthTopLimit) {
+          first.y = earthTopLimit;
+          if (first.vy < 0) first.vy *= -0.2;
+        }
+
+        const last = rod.earthBeads[rod.earthBeads.length - 1];
+        if (last.y > earthBotLimit) {
+          last.y = earthBotLimit;
+          if (last.vy > 0) last.vy *= -0.2;
+        }
+
+        // Pairwise 2D AABB overlap detection & elastic momentum transfer along the rod
+        for (let i = 0; i < rod.earthBeads.length - 1; i++) {
+          const upper = rod.earthBeads[i];
+          const lower = rod.earthBeads[i + 1];
+
+          const boxA = upper.getAABB();
+          const boxB = lower.getAABB();
+          // Expand vertical half-height slightly by minGap * 0.5 to enforce clean separation
+          boxA.y -= minGap * 0.5;
+          boxA.h += minGap;
+          boxB.y -= minGap * 0.5;
+          boxB.h += minGap;
+
+          const col = Collision2D.intersectAABB(boxA, boxB);
+          if (col.hit) {
+            const pen = col.overlapY;
+
+            // Respect dragging or bridge-locked anchors during positional correction
+            const upperPinned = upper.dragging || upper.isLockedInBridge;
+            const lowerPinned = lower.dragging || lower.isLockedInBridge;
+
+            if (upperPinned && !lowerPinned) {
+              lower.y += pen;
+            } else if (lowerPinned && !upperPinned) {
+              upper.y -= pen;
+            } else if (!upperPinned && !lowerPinned) {
+              upper.y -= pen * 0.5;
+              lower.y += pen * 0.5;
+            }
+
+            // Transfer velocity impulse on contact for tactile chain-sliding clack
+            const relVy = upper.vy - lower.vy;
+            if (relVy > 0) {
+              const transfer = relVy * 0.65;
+              if (!upperPinned) upper.vy -= transfer * 0.5;
+              if (!lowerPinned) lower.vy += transfer * 0.5;
+              if (relVy > 55) {
+                upper.impactPulse = Math.max(upper.impactPulse, 0.45);
+                lower.impactPulse = Math.max(lower.impactPulse, 0.45);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Circle-to-Box & AABB Collision Detection for Falling Stone Counterweights
+    // -------------------------------------------------------------------------
+
+    /**
+     * Evaluates 2D AABB and Circle-to-Box collisions for every falling StoneCounterweight
+     * against:
+     *   a) Active Stable Jade Bridges (Circle-to-Box against bridge medallion & lock beam)
+     *   b) Individual Beads on the target column (Circle-to-Box against each bead's circle hull)
+     *   c) The Abacus Top Stone Frame AABB (fallback if no bridge/bead intercepted it)
+     */
+    evaluateCounterweightCollisions(cw) {
+      if (cw.state !== 'FALLING') return false;
+
+      const cwBox = cw.getAABB();
+      const rod = this.rods[cw.rodIndex];
+      if (!rod) return false;
+
+      // A. Check Circle-to-Box Collision against any Active Stable Bridge spanning this column
+      for (let i = 0; i < this.bridges.length; i++) {
+        const br = this.bridges[i];
+        if (br.leftRodIndex !== cw.rodIndex && br.rightRodIndex !== cw.rodIndex) continue;
+
+        const x1 = this.rods[br.leftRodIndex].x;
+        const x2 = this.rods[br.rightRodIndex].x;
+        const midX = (x1 + x2) * 0.5;
+        const midY = (br.leftBead.y + br.rightBead.y) * 0.5;
+
+        // Circle hull covering the bridge lock medallion & energy span
+        const bridgeCircle = {
+          x: cw.rodX,
+          y: midY,
+          r: 22
+        };
+
+        const hitRes = Collision2D.intersectCircleAABB(bridgeCircle, cwBox);
+        if (hitRes.hit) {
+          this.onCounterweightHitBridge(cw, br, hitRes.contactX, hitRes.contactY);
+          return true;
+        }
+      }
+
+      // B. Check Circle-to-Box Collision against Individual Beads on the Target Rod (top to bottom)
+      for (let b = 0; b < rod.beads.length; b++) {
+        const bead = rod.beads[b];
+        const beadCircle = bead.getCircleHull();
+        const hitRes = Collision2D.intersectCircleAABB(beadCircle, cwBox);
+
+        if (hitRes.hit) {
+          if (bead.isLockedInBridge) {
+            const br = this.bridges.find((item) => item.id === bead.bridgeId);
+            this.onCounterweightHitBridge(cw, br, hitRes.contactX, hitRes.contactY);
+          } else {
+            this.onCounterweightHitBead(cw, rod, bead, hitRes.contactX, hitRes.contactY);
+          }
+          return true;
+        }
+      }
+
+      // C. Fallback AABB Collision against Top Abacus Header Frame
+      const headerBox = {
+        x: this.x,
+        y: this.y,
+        w: this.width,
+        h: this.frameThickness + this.headerHeight
+      };
+      const frameHit = Collision2D.intersectAABB(cwBox, headerBox);
+      if (frameHit.hit) {
+        this.onCounterweightHitFrame(cw, rod, cw.x, this.y);
+        return true;
+      }
+
+      return false;
+    }
+
+    /**
+     * Bridge Cushion Resolution:
+     * Spawns emerald-jade shockwave rings, deflecting sparks, and bridge recoil without losing stability.
+     */
+    onCounterweightHitBridge(cw, bridge, contactX, contactY) {
+      const rod = this.rods[cw.rodIndex];
+      rod.cushionedFlash = 1.0;
+
+      if (bridge) {
+        bridge.formationFlash = 1.0;
+        bridge.leftBead.resistFlash = 1.0;
+        bridge.rightBead.resistFlash = 1.0;
+        // Subtle elastic recoil impulse on the paired beads
+        bridge.leftBead.vy += 95;
+        bridge.rightBead.vy += 95;
+      }
+
+      cw.shatterAt(contactX, contactY, true);
+      this.spawnShockwave(contactX, contactY, '#2ee59d', 95);
+      this.spawnImpactSparks(contactX, contactY, '#9effd6', 26, -1);
+      this.spawnFloatingNotice(rod.x, contactY - 24, 'BRIDGE DEFLECTED STONE!', '#2ee59d');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: true,
+          knockedCount: 0,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    /**
+     * Direct Bead Impact Resolution:
+     * Knocks unlocked beads out of place with downward/upward physics knockback impulses,
+     * spawns fiery amber shockwave rings & impact sparks, and deals stability damage.
+     */
+    onCounterweightHitBead(cw, rod, struckBead, contactX, contactY) {
+      rod.impactFlash = 1.0;
+      let knockedCount = 0;
+
+      // Apply direct physics knockback to the struck bead and cascade down the rod
+      if (struckBead.deck === 'HEAVEN') {
+        if (struckBead.active) {
+          struckBead.disruptionShake = 1.0;
+          struckBead.setState(false, -360, true);
+          knockedCount++;
+        } else {
+          struckBead.vy += 280;
+          struckBead.impactPulse = 1.0;
+        }
+      }
+
+      // Dislodge unlocked active Earth beads with strong downward knockback impulse
+      for (let b = rod.earthBeads.length - 1; b >= 0; b--) {
+        const eb = rod.earthBeads[b];
+        if (eb.active && !eb.isLockedInBridge) {
+          eb.disruptionShake = 1.0;
+          eb.setState(false, 380 + b * 45, true);
+          knockedCount++;
+        } else if (!eb.isLockedInBridge) {
+          eb.vy += 210 + b * 30;
+          eb.impactPulse = 0.8;
+        }
+      }
+
+      this.recalculateRod(rod, true);
+      cw.shatterAt(contactX, contactY, false);
+
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 105);
+      this.spawnImpactSparks(contactX, contactY, '#ffbe73', 30, 1);
+
+      const label =
+        knockedCount > 0
+          ? `IMPACT! ${knockedCount} BEAD${knockedCount > 1 ? 'S' : ''} KNOCKED`
+          : 'STONE IMPACT! STABILITY -12%';
+      this.spawnFloatingNotice(rod.x, contactY - 24, label, '#ff7b54');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: false,
+          knockedCount,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    /**
+     * Top Frame AABB Impact Resolution (when column beads are already at rest at bottom):
+     */
+    onCounterweightHitFrame(cw, rod, contactX, contactY) {
+      rod.impactFlash = 0.85;
+      rod.beads.forEach((b, idx) => {
+        if (!b.isLockedInBridge) {
+          b.vy += 165 + idx * 20;
+          b.impactPulse = 0.75;
+        }
+      });
+
+      cw.shatterAt(contactX, contactY, false);
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 88);
+      this.spawnImpactSparks(contactX, contactY, '#ff995e', 22, -1);
+      this.spawnFloatingNotice(rod.x, contactY + 26, 'FRAME SHOCK! STABILITY -12%', '#ff7b54');
+
+      if (typeof this.onCounterweightImpact === 'function') {
+        this.onCounterweightImpact({
+          cushioned: false,
+          knockedCount: 0,
+          rodIndex: cw.rodIndex
+        });
+      }
+    }
+
+    spawnShockwave(x, y, color, maxRadius = 90) {
+      this.shockwaves.push({
+        x,
+        y,
+        color,
+        maxRadius,
+        progress: 0
+      });
+    }
+
+    spawnImpactSparks(x, y, color, count = 24, dirBias = 0) {
+      for (let i = 0; i < count; i++) {
+        const angle =
+          dirBias < 0
+            ? -Math.PI + Math.random() * Math.PI
+            : Math.random() * Math.PI * 2;
+        const speed = 130 + Math.random() * 320;
+        this.impactSparks.push({
+          x,
+          y,
+          prevX: x,
+          prevY: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - (dirBias < 0 ? 50 : 0),
+          color,
+          size: 1.5 + Math.random() * 2.2,
+          life: 1.0
+        });
+      }
+    }
+
+    spawnCounterweight(preferredRodIndex = null) {
+      const occupied = new Set(
+        this.counterweights.filter((cw) => !cw.isDone).map((cw) => cw.rodIndex)
+      );
+
+      let rodIndex = preferredRodIndex;
+      if (rodIndex === null || occupied.has(rodIndex)) {
+        const candidates = [];
+        for (let c = 0; c < this.columns; c++) {
+          if (!occupied.has(c)) candidates.push(c);
+        }
+        if (candidates.length === 0) return false;
+        rodIndex = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+
+      const rod = this.rods[rodIndex];
+      const baseDuration = Math.max(7.5, 12.0 - this.currentLevel * 0.75);
+      const crackDuration = baseDuration + (Math.random() - 0.5) * 2.0;
+
+      const cw = new StoneCounterweight({
+        id: `CW_${Date.now()}_${rodIndex}`,
+        rodIndex,
+        rodX: rod.x,
+        anchorY: this.y - 104,
+        defaultImpactY: this.y + 4,
+        crackDuration
+      });
+
+      this.counterweights.push(cw);
+      return true;
     }
 
     syncSelectionFlags() {
@@ -601,6 +2010,25 @@
             c === this.selectedRodIndex && b === this.selectedBeadIndex;
         }
       }
+    }
+
+    spawnSnapRipple(x, y, polarity) {
+      this.snapRipples.push({
+        x,
+        y,
+        polarity,
+        progress: 0
+      });
+    }
+
+    spawnFloatingNotice(x, y, text, color = '#9effd6') {
+      this.floatingNotices.push({
+        x,
+        y,
+        text,
+        color,
+        life: 1.0
+      });
     }
 
     recalculateRod(rod, triggerPulse = true) {
@@ -621,18 +2049,76 @@
       return this.rods.every((r) => r.isMatched);
     }
 
-    /**
-     * Toggles a bead (or soroban Earth bead stack) with spring impulse feedback.
-     */
+    evaluateStableBridges() {
+      let newlyFormedCount = 0;
+
+      for (let row = 0; row < 5; row++) {
+        for (let c = 0; c < this.columns - 1; c++) {
+          const leftRod = this.rods[c];
+          const rightRod = this.rods[c + 1];
+          const leftBead = leftRod.beads[row];
+          const rightBead = rightRod.beads[row];
+
+          if (
+            leftBead.active &&
+            rightBead.active &&
+            !leftBead.isLockedInBridge &&
+            !rightBead.isLockedInBridge &&
+            leftBead.polarity !== rightBead.polarity
+          ) {
+            const bridgeId = `B_${c}_${c + 1}_R${row}`;
+            leftBead.pairedWith = rightBead;
+            rightBead.pairedWith = leftBead;
+            leftBead.bridgeId = bridgeId;
+            rightBead.bridgeId = bridgeId;
+            leftBead.impactPulse = 1.0;
+            rightBead.impactPulse = 1.0;
+
+            this.bridges.push({
+              id: bridgeId,
+              row,
+              leftRodIndex: c,
+              rightRodIndex: c + 1,
+              leftBead,
+              rightBead,
+              pulse: 0,
+              formationFlash: 1.0
+            });
+            newlyFormedCount++;
+
+            const midX = (leftRod.x + rightRod.x) * 0.5;
+            const midY = (leftBead.targetY + rightBead.targetY) * 0.5;
+            this.spawnSnapRipple(leftRod.x, leftBead.targetY, leftBead.polarity);
+            this.spawnSnapRipple(rightRod.x, rightBead.targetY, rightBead.polarity);
+            this.spawnFloatingNotice(midX, midY - 22, 'JADE BRIDGE LOCKED +150', '#9effd6');
+          }
+        }
+      }
+
+      if (newlyFormedCount > 0 && typeof this.onBridgeFormed === 'function') {
+        this.onBridgeFormed(newlyFormedCount, this.bridges.length);
+      }
+
+      return newlyFormedCount;
+    }
+
     toggleBead(rodIndex, beadIndex) {
       const rod = this.rods[rodIndex];
       if (!rod) return false;
 
       if (beadIndex === 0) {
         const hb = rod.heavenBead;
+        if (hb.isLockedInBridge) {
+          hb.resistFlash = 1.0;
+          hb.disruptionShake = 0.55;
+          this.spawnFloatingNotice(rod.x, hb.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+          return false;
+        }
         const nextState = !hb.active;
         hb.setState(nextState, nextState ? 220 : -220, true);
+        this.spawnSnapRipple(rod.x, hb.targetY, hb.polarity);
         this.recalculateRod(rod, true);
+        this.evaluateStableBridges();
         return true;
       }
 
@@ -640,24 +2126,42 @@
       const eb = rod.earthBeads[earthIdx];
       if (!eb) return false;
 
+      if (eb.isLockedInBridge) {
+        eb.resistFlash = 1.0;
+        eb.disruptionShake = 0.55;
+        this.spawnFloatingNotice(rod.x, eb.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+        return false;
+      }
+
       const activating = !eb.active;
       if (activating) {
         for (let k = 0; k <= earthIdx; k++) {
-          rod.earthBeads[k].setState(true, -230 - (earthIdx - k) * 35, true);
+          if (!rod.earthBeads[k].isLockedInBridge) {
+            rod.earthBeads[k].setState(true, -230 - (earthIdx - k) * 35, true);
+          }
         }
       } else {
+        const lockedBelow = rod.earthBeads
+          .slice(earthIdx + 1)
+          .some((lower) => lower.isLockedInBridge);
+        if (lockedBelow) {
+          eb.resistFlash = 1.0;
+          eb.disruptionShake = 0.55;
+          this.spawnFloatingNotice(rod.x, eb.y - 22, 'SUPPORTING BRIDGE', '#e3c778');
+          return false;
+        }
         for (let k = earthIdx; k < rod.earthBeads.length; k++) {
-          rod.earthBeads[k].setState(false, 230 + (k - earthIdx) * 35, true);
+          if (!rod.earthBeads[k].isLockedInBridge) {
+            rod.earthBeads[k].setState(false, 230 + (k - earthIdx) * 35, true);
+          }
         }
       }
 
+      this.spawnSnapRipple(rod.x, eb.targetY, eb.polarity);
       this.recalculateRod(rod, true);
+      this.evaluateStableBridges();
       return true;
     }
-
-    // -------------------------------------------------------------------------
-    // Keyboard Navigation & Action Controls
-    // -------------------------------------------------------------------------
 
     moveSelectionColumn(delta) {
       this.selectedRodIndex =
@@ -666,7 +2170,7 @@
     }
 
     moveSelectionBead(delta) {
-      const totalBeadsPerRod = 5; // 0 = Heaven, 1..4 = Earth
+      const totalBeadsPerRod = 5;
       this.selectedBeadIndex =
         (this.selectedBeadIndex + delta + totalBeadsPerRod) % totalBeadsPerRod;
       this.syncSelectionFlags();
@@ -676,20 +2180,34 @@
       return this.toggleBead(this.selectedRodIndex, this.selectedBeadIndex);
     }
 
-    // -------------------------------------------------------------------------
-    // Pointer / Touch Click-and-Drag Controls with Discrete Slot Snapping
-    // -------------------------------------------------------------------------
-
     handlePointerDown(px, py) {
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
         for (let b = 0; b < rod.beads.length; b++) {
           const bead = rod.beads[b];
           if (bead.hitTest(px, py, rod.x)) {
-            // Focus keyboard/reticle selection onto the grabbed bead
             this.selectedRodIndex = c;
             this.selectedBeadIndex = b;
             this.syncSelectionFlags();
+
+            if (bead.isLockedInBridge) {
+              bead.resistFlash = 1.0;
+              bead.disruptionShake = 0.55;
+              this.spawnFloatingNotice(rod.x, bead.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+              return false;
+            }
+
+            if (b > 0 && bead.active) {
+              const lockedBelow = rod.earthBeads
+                .slice(b)
+                .some((lower) => lower.isLockedInBridge);
+              if (lockedBelow) {
+                bead.resistFlash = 1.0;
+                bead.disruptionShake = 0.55;
+                this.spawnFloatingNotice(rod.x, bead.y - 22, 'SUPPORTING BRIDGE', '#e3c778');
+                return false;
+              }
+            }
 
             const minY = Math.min(bead.restY, bead.activeY);
             const maxY = Math.max(bead.restY, bead.activeY);
@@ -701,6 +2219,8 @@
               bead,
               startPointerY: py,
               startBeadY: bead.y,
+              restY: bead.restY,
+              activeY: bead.activeY,
               initialActive: bead.active,
               minY,
               maxY,
@@ -714,7 +2234,6 @@
     }
 
     handlePointerMove(px, py) {
-      // 1. Active Drag Tracking along Vertical Track
       if (this.dragState) {
         const ds = this.dragState;
         const deltaY = py - ds.startPointerY;
@@ -722,15 +2241,16 @@
 
         const clampedY = Math.max(ds.minY, Math.min(ds.maxY, ds.startBeadY + deltaY));
         ds.bead.y = clampedY;
+        ds.bead.vy = 0;
 
-        // If dragging an Earth bead, push neighboring Earth beads smoothly along the rod
+        // Apply 2D AABB chain-sliding collision immediately while dragging
         if (ds.beadIndex > 0) {
-          this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1, clampedY);
+          this.coupleEarthBeadDrag(ds.rodIndex, ds.beadIndex - 1);
+          this.solveRodBeadCollisions(this.rods[ds.rodIndex]);
         }
         return true;
       }
 
-      // 2. Hover Reticle Detection
       this.hoveredBead = null;
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
@@ -746,25 +2266,22 @@
       return this.hoveredBead !== null;
     }
 
-    /**
-     * Prevents Earth beads from overlapping when one is dragged up or down the rod.
-     */
-    coupleEarthBeadDrag(rodIndex, draggedEarthIdx, draggedY) {
+    coupleEarthBeadDrag(rodIndex, draggedEarthIdx) {
       const rod = this.rods[rodIndex];
       const step = this.beadStep;
 
-      // Push beads above (0 .. draggedEarthIdx - 1) upward if collided
       for (let k = draggedEarthIdx - 1; k >= 0; k--) {
         const upper = rod.earthBeads[k];
+        if (upper.isLockedInBridge) continue;
         const lowerY = rod.earthBeads[k + 1].y;
         const maxAllowedY = lowerY - step;
         upper.dragging = true;
         upper.y = Math.min(upper.restY, Math.max(upper.activeY, Math.min(upper.y, maxAllowedY)));
       }
 
-      // Push beads below (draggedEarthIdx + 1 .. 3) downward if collided
       for (let k = draggedEarthIdx + 1; k < rod.earthBeads.length; k++) {
         const lower = rod.earthBeads[k];
+        if (lower.isLockedInBridge) continue;
         const upperY = rod.earthBeads[k - 1].y;
         const minAllowedY = upperY + step;
         lower.dragging = true;
@@ -772,10 +2289,6 @@
       }
     }
 
-    /**
-     * Commits drag gesture by snapping to the nearest discrete slot (or toggling on tap).
-     * Returns true if any bead state changed.
-     */
     handlePointerUp() {
       if (!this.dragState) return false;
 
@@ -783,53 +2296,60 @@
       const rod = this.rods[ds.rodIndex];
       this.dragState = null;
 
-      // Clear dragging flags across the rod
       rod.beads.forEach((b) => {
         b.dragging = false;
       });
 
-      // Short tap (< 6px drag) acts as a crisp toggle
       if (ds.movedDistance < 6) {
         return this.toggleBead(ds.rodIndex, ds.beadIndex);
       }
 
-      // Snap to nearest discrete slot based on midpoint threshold
       const midY = (ds.restY + ds.activeY) * 0.5;
       const shouldActivate =
         ds.bead.deck === 'HEAVEN' ? ds.bead.y >= midY : ds.bead.y <= midY;
 
       if (ds.beadIndex === 0) {
-        const impulse = shouldActivate ? 160 : -160;
+        const impulse = shouldActivate ? 175 : -175;
         ds.bead.setState(shouldActivate, impulse, true);
       } else {
         const earthIdx = ds.beadIndex - 1;
         if (shouldActivate) {
           for (let k = 0; k <= earthIdx; k++) {
-            rod.earthBeads[k].setState(true, -170 - (earthIdx - k) * 25, true);
+            if (!rod.earthBeads[k].isLockedInBridge) {
+              rod.earthBeads[k].setState(true, -180 - (earthIdx - k) * 25, true);
+            }
           }
-          // Restore any beads below that weren't previously active
           for (let k = earthIdx + 1; k < rod.earthBeads.length; k++) {
             const eb = rod.earthBeads[k];
-            eb.setState(eb.active, 0, false);
+            if (!eb.isLockedInBridge) {
+              eb.setState(eb.active, 0, false);
+            }
           }
         } else {
           for (let k = earthIdx; k < rod.earthBeads.length; k++) {
-            rod.earthBeads[k].setState(false, 170 + (k - earthIdx) * 25, true);
+            if (!rod.earthBeads[k].isLockedInBridge) {
+              rod.earthBeads[k].setState(false, 180 + (k - earthIdx) * 25, true);
+            }
           }
           for (let k = 0; k < earthIdx; k++) {
             const eb = rod.earthBeads[k];
-            eb.setState(eb.active, 0, false);
+            if (!eb.isLockedInBridge) {
+              eb.setState(eb.active, 0, false);
+            }
           }
         }
       }
 
+      this.spawnSnapRipple(rod.x, ds.bead.targetY, ds.bead.polarity);
       this.recalculateRod(rod, true);
+      this.evaluateStableBridges();
       return true;
     }
 
-    update(dt) {
+    update(dt, isLockedOut = false) {
       this.pulsePhase += dt * 2.6;
 
+      // 1. Update Bead Spring Physics & Enforce 2D AABB Chain-Sliding Collisions per Rod
       for (let c = 0; c < this.rods.length; c++) {
         const rod = this.rods[c];
 
@@ -837,16 +2357,102 @@
           rod.beads[i].update(dt);
         }
 
+        // Prevent any bead overlap & enforce clean chain-sliding collisions along the rod
+        this.solveRodBeadCollisions(rod);
+
         if (rod.sumPulse > 0) {
           rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
+        }
+        if (rod.impactFlash > 0) {
+          rod.impactFlash = Math.max(0, rod.impactFlash - dt * 2.2);
+        }
+        if (rod.cushionedFlash > 0) {
+          rod.cushionedFlash = Math.max(0, rod.cushionedFlash - dt * 2.2);
         }
 
         const targetGlow = rod.isMatched ? 1 : 0;
         rod.matchGlow += (targetGlow - rod.matchGlow) * Math.min(1, dt * 8);
       }
+
+      // 2. Update Active Bridges
+      for (let i = 0; i < this.bridges.length; i++) {
+        const br = this.bridges[i];
+        br.pulse += dt * 4.2;
+        if (br.formationFlash > 0) {
+          br.formationFlash = Math.max(0, br.formationFlash - dt * 2.0);
+        }
+      }
+
+      // 3. Update Tactile Snap Ripples
+      for (let i = this.snapRipples.length - 1; i >= 0; i--) {
+        this.snapRipples[i].progress += dt * 3.8;
+        if (this.snapRipples[i].progress >= 1) {
+          this.snapRipples.splice(i, 1);
+        }
+      }
+
+      // 4. Update Impact Shockwave Rings
+      for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+        this.shockwaves[i].progress += dt * 2.6;
+        if (this.shockwaves[i].progress >= 1) {
+          this.shockwaves.splice(i, 1);
+        }
+      }
+
+      // 5. Update Impact Sparks
+      for (let i = this.impactSparks.length - 1; i >= 0; i--) {
+        const sp = this.impactSparks[i];
+        sp.prevX = sp.x;
+        sp.prevY = sp.y;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vy += 520 * dt;
+        sp.vx *= 0.96;
+        sp.life -= dt * 2.1;
+        if (sp.life <= 0) {
+          this.impactSparks.splice(i, 1);
+        }
+      }
+
+      // 6. Update Floating Notices
+      for (let i = this.floatingNotices.length - 1; i >= 0; i--) {
+        const n = this.floatingNotices[i];
+        n.y -= 26 * dt;
+        n.life -= dt * 0.85;
+        if (n.life <= 0) {
+          this.floatingNotices.splice(i, 1);
+        }
+      }
+
+      // 7. Spawn & Update Cracking Stone Counterweights + Circle-to-Box/AABB Impact Detection
+      if (!isLockedOut) {
+        const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
+        const activeCws = this.counterweights.filter(
+          (cw) => cw.state === 'CRACKING' || cw.state === 'WARNING' || cw.state === 'FALLING'
+        );
+
+        if (activeCws.length < maxConcurrent) {
+          this.spawnTimer -= dt;
+          if (this.spawnTimer <= 0) {
+            this.spawnCounterweight();
+            this.spawnTimer = Math.max(4.0, 8.0 - this.currentLevel * 0.65);
+          }
+        }
+      }
+
+      for (let i = this.counterweights.length - 1; i >= 0; i--) {
+        const cw = this.counterweights[i];
+        cw.update(dt);
+        if (cw.state === 'FALLING') {
+          this.evaluateCounterweightCollisions(cw);
+        }
+        if (cw.isDone) {
+          this.counterweights.splice(i, 1);
+        }
+      }
     }
 
-    render(ctx) {
+    render(ctx, horrorLevel = 0, runeFlickerAlpha = 1.0) {
       ctx.save();
 
       // 1. Drop Shadow
@@ -872,38 +2478,238 @@
         this.innerBottom - this.innerTop
       );
 
-      this.renderBackplateEtchings(ctx);
+      this.renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha);
 
-      // 3. Per-Column Resonance Aura, Selected Column Track Highlight & Vertical Rods
+      // 3. Per-Column Resonance Aura, Counterweight Impact Flash & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
 
-      // 4. Discrete Slot Magnetic Guide Pips during Active Drag
+      // 4. Discrete Slot Magnetic Snap Guides during Drag
       this.renderDragSnapGuides(ctx);
 
-      // 5. Carved Nephrite Jade Outer Frame
-      this.renderCarvedJadeFrame(ctx);
+      // 5. Tactile Slot-Snap Ripples
+      this.renderSnapRipples(ctx);
 
-      // 6. Top Target Sum Display Tablet
-      this.renderTargetSumHeader(ctx);
+      // 6. Carved Nephrite Jade Outer Frame
+      this.renderCarvedJadeFrame(ctx, horrorLevel, runeFlickerAlpha);
 
-      // 7. Bottom Real-Time Current Column Sum Display
+      // 7. Top Target Sum Display Tablet
+      this.renderTargetSumHeader(ctx, horrorLevel, runeFlickerAlpha);
+
+      // 8. Bottom Real-Time Current Column Sum Display
       this.renderCurrentSumFooter(ctx);
 
-      // 8. Central Horizontal Reckoning Bar
+      // 9. Central Horizontal Reckoning Bar
       this.renderReckoningBar(ctx);
 
-      // 9. Interactive Yin/Yang Bead Entities + Jade Reticle
-      this.renderAllBeads(ctx);
+      // 10. Stable Jade Bridges
+      this.renderStableBridges(ctx);
+
+      // 11. Interactive Yin/Yang Bead Entities
+      this.renderAllBeads(ctx, horrorLevel);
+
+      // 12. Overhead Cracking Stone Counterweights & Telegraph Indicators
+      this.renderCounterweights(ctx);
+
+      // 13. Collision Shockwave Rings & Impact Sparks
+      this.renderShockwavesAndSparks(ctx);
+
+      // 14. Floating Notices
+      this.renderFloatingNotices(ctx);
 
       ctx.restore();
     }
 
-    renderBackplateEtchings(ctx) {
+    renderShockwavesAndSparks(ctx) {
+      if (this.shockwaves.length === 0 && this.impactSparks.length === 0) return;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Expanding Shockwave Rings
+      for (let i = 0; i < this.shockwaves.length; i++) {
+        const sw = this.shockwaves[i];
+        const ease = 1 - Math.pow(1 - sw.progress, 3);
+        const radius = 12 + ease * sw.maxRadius;
+        const alpha = Math.max(0, 1 - sw.progress);
+
+        ctx.strokeStyle = sw.color;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.lineWidth = 3.5 * (1 - sw.progress);
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner secondary harmonic ring
+        ctx.globalAlpha = alpha * 0.45;
+        ctx.lineWidth = 1.5 * (1 - sw.progress);
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, radius * 0.65, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // High-velocity Impact Sparks
+      for (let i = 0; i < this.impactSparks.length; i++) {
+        const sp = this.impactSparks[i];
+        ctx.globalAlpha = Math.max(0, sp.life);
+        ctx.strokeStyle = sp.color;
+        ctx.lineWidth = sp.size;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sp.prevX, sp.prevY);
+        ctx.lineTo(sp.x, sp.y);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    renderCounterweights(ctx) {
+      if (this.counterweights.length === 0) return;
+
+      const beamY = this.y - 104;
+      const beamLeft = this.innerLeft + 18;
+      const beamRight = this.innerRight - 18;
+
+      ctx.save();
+      ctx.fillStyle = '#111c18';
+      ctx.strokeStyle = '#5c4922';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(beamLeft, beamY - 4, beamRight - beamLeft, 8);
+      ctx.strokeRect(beamLeft, beamY - 4, beamRight - beamLeft, 8);
+      ctx.restore();
+
+      for (let i = 0; i < this.counterweights.length; i++) {
+        this.counterweights[i].render(ctx);
+      }
+    }
+
+    renderStableBridges(ctx) {
+      if (this.bridges.length === 0) return;
+
+      ctx.save();
+
+      for (let i = 0; i < this.bridges.length; i++) {
+        const br = this.bridges[i];
+        const x1 = this.rods[br.leftRodIndex].x;
+        const x2 = this.rods[br.rightRodIndex].x;
+        const y1 = br.leftBead.y;
+        const y2 = br.rightBead.y;
+        const midX = (x1 + x2) * 0.5;
+        const midY = (y1 + y2) * 0.5;
+
+        const leftIsYin = br.leftBead.polarity === Polarity.YIN;
+        const leftColor = leftIsYin ? 'rgba(46, 229, 215, 0.95)' : 'rgba(255, 118, 64, 0.95)';
+        const rightColor = leftIsYin ? 'rgba(255, 118, 64, 0.95)' : 'rgba(46, 229, 215, 0.95)';
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const beamAura = ctx.createLinearGradient(x1, y1, x2, y2);
+        beamAura.addColorStop(0.0, leftColor);
+        beamAura.addColorStop(0.5, 'rgba(130, 255, 200, 1.0)');
+        beamAura.addColorStop(1.0, rightColor);
+
+        const waveThickness = 11 + Math.sin(br.pulse) * 2.5 + br.formationFlash * 8;
+        ctx.strokeStyle = beamAura;
+        ctx.lineWidth = waveThickness;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = 'rgba(46, 229, 157, 0.9)';
+        ctx.shadowBlur = 16;
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.restore();
+
+        const lockLeft = x1 + this.beadRx - 4;
+        const lockRight = x2 - this.beadRx + 4;
+        const lockWidth = Math.max(10, lockRight - lockLeft);
+        const lockHeight = 8;
+
+        ctx.fillStyle = '#0e1f19';
+        ctx.strokeStyle = '#c8a962';
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(lockLeft, midY - lockHeight / 2, lockWidth, lockHeight);
+        ctx.strokeRect(lockLeft, midY - lockHeight / 2, lockWidth, lockHeight);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.strokeStyle = '#d6fff0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const steps = 12;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const px = x1 + (x2 - x1) * t;
+          const envelope = Math.sin(t * Math.PI);
+          const py = y1 + (y2 - y1) * t + Math.sin(t * Math.PI * 3 - br.pulse * 2) * 3.5 * envelope;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        const sparkT = 0.5 + 0.42 * Math.sin(br.pulse * 1.3);
+        const sparkX = x1 + (x2 - x1) * sparkT;
+        const sparkY = y1 + (y2 - y1) * sparkT;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sparkX, sparkY, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.fillStyle = '#142e24';
+        ctx.strokeStyle = '#2ee59d';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(midX, midY - 9);
+        ctx.lineTo(midX + 9, midY);
+        ctx.lineTo(midX, midY + 9);
+        ctx.lineTo(midX - 9, midY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 10px serif';
+        ctx.fillStyle = '#ffe49e';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('合', midX, midY + 0.5);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    renderFloatingNotices(ctx) {
+      if (this.floatingNotices.length === 0) return;
+
+      ctx.save();
+      ctx.font = '700 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < this.floatingNotices.length; i++) {
+        const n = this.floatingNotices[i];
+        ctx.globalAlpha = Math.max(0, Math.min(1, n.life * 1.4));
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+        ctx.shadowBlur = 6;
+        ctx.fillStyle = n.color;
+        ctx.fillText(n.text, n.x, n.y);
+      }
+
+      ctx.restore();
+    }
+
+    renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha) {
       ctx.save();
       const centerX = this.x + this.width / 2;
       const centerY = (this.innerTop + this.innerBottom) / 2;
 
-      ctx.strokeStyle = 'rgba(46, 229, 157, 0.05)';
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(217, 78, 78, ${(0.05 + horrorLevel * 0.08 * runeFlickerAlpha).toFixed(3)})`
+          : 'rgba(46, 229, 157, 0.05)';
       ctx.lineWidth = 1.5;
       [75, 130, 185].forEach((r) => {
         ctx.beginPath();
@@ -915,10 +2721,13 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       this.rods.forEach((rod) => {
-        ctx.fillStyle =
-          rod.matchGlow > 0.05
-            ? `rgba(46, 229, 157, ${(0.08 + rod.matchGlow * 0.14).toFixed(3)})`
-            : 'rgba(118, 145, 134, 0.07)';
+        if (rod.matchGlow > 0.05) {
+          ctx.fillStyle = `rgba(46, 229, 157, ${(0.08 + rod.matchGlow * 0.14).toFixed(3)})`;
+        } else if (horrorLevel > 0) {
+          ctx.fillStyle = `rgba(225, 85, 85, ${(0.08 + horrorLevel * 0.14 * runeFlickerAlpha).toFixed(3)})`;
+        } else {
+          ctx.fillStyle = 'rgba(118, 145, 134, 0.07)';
+        }
         ctx.fillText(rod.rune, rod.x, (this.innerTop + this.beamY) * 0.5);
       });
 
@@ -931,7 +2740,6 @@
       this.rods.forEach((rod, cIdx) => {
         const isSelectedCol = cIdx === this.selectedRodIndex;
 
-        // Subtle Vertical Track Highlight for Active Keyboard Column
         if (isSelectedCol) {
           const selGrad = ctx.createLinearGradient(
             rod.x - 34,
@@ -946,7 +2754,6 @@
           ctx.fillRect(rod.x - 34, this.innerTop, 68, deckHeight);
         }
 
-        // Harmony Aura when Column Matches Target Sum
         if (rod.matchGlow > 0.01) {
           const auraGrad = ctx.createLinearGradient(
             rod.x - 32,
@@ -960,6 +2767,16 @@
           auraGrad.addColorStop(1, 'rgba(46, 229, 157, 0)');
           ctx.fillStyle = auraGrad;
           ctx.fillRect(rod.x - 32, this.innerTop, 64, deckHeight);
+        }
+
+        if (rod.impactFlash > 0.01) {
+          ctx.fillStyle = `rgba(255, 92, 56, ${(0.38 * rod.impactFlash).toFixed(3)})`;
+          ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
+        }
+
+        if (rod.cushionedFlash > 0.01) {
+          ctx.fillStyle = `rgba(46, 229, 157, ${(0.35 * rod.cushionedFlash).toFixed(3)})`;
+          ctx.fillRect(rod.x - 30, this.innerTop, 60, deckHeight);
         }
 
         const rodWidth = 7;
@@ -983,27 +2800,63 @@
       });
     }
 
-    /**
-     * Renders glowing snap-destination markers on the rod while dragging a bead.
-     */
     renderDragSnapGuides(ctx) {
       if (!this.dragState) return;
       const ds = this.dragState;
       const rod = this.rods[ds.rodIndex];
+      const midY = (ds.restY + ds.activeY) * 0.5;
+      const willActivate =
+        ds.bead.deck === 'HEAVEN' ? ds.bead.y >= midY : ds.bead.y <= midY;
 
       ctx.save();
-      [ds.restY, ds.activeY].forEach((slotY) => {
-        ctx.strokeStyle = 'rgba(46, 229, 157, 0.55)';
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.5;
+      [
+        { slotY: ds.restY, targeted: !willActivate },
+        { slotY: ds.activeY, targeted: willActivate }
+      ].forEach(({ slotY, targeted }) => {
+        ctx.strokeStyle = targeted
+          ? 'rgba(158, 255, 214, 0.95)'
+          : 'rgba(46, 229, 157, 0.32)';
+        ctx.setLineDash(targeted ? [] : [4, 4]);
+        ctx.lineWidth = targeted ? 2.2 : 1.2;
+        if (targeted) {
+          ctx.shadowColor = 'rgba(46, 229, 157, 0.85)';
+          ctx.shadowBlur = 10;
+        } else {
+          ctx.shadowBlur = 0;
+        }
         ctx.beginPath();
-        ctx.ellipse(rod.x, slotY, this.beadRx + 2, this.beadRy, 0, 0, Math.PI * 2);
+        ctx.ellipse(rod.x, slotY, this.beadRx + 3, this.beadRy + 1, 0, 0, Math.PI * 2);
         ctx.stroke();
       });
       ctx.restore();
     }
 
-    renderCarvedJadeFrame(ctx) {
+    renderSnapRipples(ctx) {
+      if (this.snapRipples.length === 0) return;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      for (let i = 0; i < this.snapRipples.length; i++) {
+        const rip = this.snapRipples[i];
+        const ease = 1 - Math.pow(1 - rip.progress, 3);
+        const alpha = (1 - rip.progress) * 0.7;
+        const rx = this.beadRx + ease * 24;
+        const ry = this.beadRy + ease * 12;
+
+        ctx.strokeStyle =
+          rip.polarity === Polarity.YIN
+            ? `rgba(46, 229, 215, ${alpha.toFixed(3)})`
+            : `rgba(255, 145, 70, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 2 * (1 - rip.progress);
+        ctx.beginPath();
+        ctx.ellipse(rip.x, rip.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    renderCarvedJadeFrame(ctx, horrorLevel, runeFlickerAlpha) {
       ctx.save();
 
       ctx.beginPath();
@@ -1032,16 +2885,18 @@
 
       ctx.drawImage(this.veinTexture, this.x, this.y);
 
-      ctx.strokeStyle = 'rgba(125, 245, 192, 0.35)';
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(217, 78, 78, ${(0.35 + horrorLevel * 0.45 * runeFlickerAlpha).toFixed(3)})`
+          : 'rgba(125, 245, 192, 0.35)';
       ctx.lineWidth = 2;
       this.roundRectPath(ctx, this.x + 1, this.y + 1, this.width - 2, this.height - 2, 11);
       ctx.stroke();
 
-      this.renderFrameEtchedRunes(ctx);
+      this.renderFrameEtchedRunes(ctx, horrorLevel, runeFlickerAlpha);
 
       ctx.restore();
 
-      // Inner Shadows
       ctx.save();
       ctx.beginPath();
       ctx.rect(
@@ -1075,10 +2930,13 @@
       this.renderCornerMounts(ctx);
     }
 
-    renderFrameEtchedRunes(ctx) {
-      const glowPulse = 0.45 + Math.sin(this.pulsePhase) * 0.18;
+    renderFrameEtchedRunes(ctx, horrorLevel, runeFlickerAlpha) {
+      const glowPulse = (0.45 + Math.sin(this.pulsePhase) * 0.18) * runeFlickerAlpha;
       ctx.save();
-      ctx.strokeStyle = `rgba(46, 229, 157, ${glowPulse.toFixed(3)})`;
+      ctx.strokeStyle =
+        horrorLevel > 0
+          ? `rgba(225, 78, 78, ${Math.min(1, glowPulse + horrorLevel * 0.35).toFixed(3)})`
+          : `rgba(46, 229, 157, ${glowPulse.toFixed(3)})`;
       ctx.lineWidth = 1;
 
       const leftMid = this.x + this.frameThickness * 0.5;
@@ -1090,7 +2948,10 @@
         ctx.stroke();
 
         for (let py = this.y + 75; py <= this.y + this.height - 75; py += 64) {
-          ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse * 0.85).toFixed(3)})`;
+          ctx.fillStyle =
+            horrorLevel > 0
+              ? `rgba(225, 78, 78, ${(glowPulse * 0.95).toFixed(3)})`
+              : `rgba(46, 229, 157, ${(glowPulse * 0.85).toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(mx, py - 6);
           ctx.lineTo(mx + 4, py);
@@ -1103,11 +2964,14 @@
 
       const bottomMidY = this.y + this.height - this.frameThickness * 0.5;
       ctx.font = '600 11px monospace';
-      ctx.fillStyle = `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
+      ctx.fillStyle =
+        horrorLevel > 0
+          ? `rgba(255, 145, 130, ${Math.min(1, glowPulse + 0.25).toFixed(3)})`
+          : `rgba(46, 229, 157, ${(glowPulse + 0.15).toFixed(3)})`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        '❖  DRAG / CLICK BEADS  •  [A/D] COLUMN  •  [W/S] BEAD  •  [SPACE] SLIDE  ❖',
+        `❖  PAIR ADJACENT 陰+陽 TO CUSHION FALLING COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`,
         this.x + this.width / 2,
         bottomMidY
       );
@@ -1157,7 +3021,7 @@
       ctx.restore();
     }
 
-    renderTargetSumHeader(ctx) {
+    renderTargetSumHeader(ctx, horrorLevel, runeFlickerAlpha) {
       const headerTop = this.y + this.frameThickness - 4;
       const headerHeight = this.headerHeight;
 
@@ -1174,7 +3038,7 @@
       ctx.fillRect(this.innerLeft, this.innerTop - 4, this.innerRight - this.innerLeft, 4);
 
       const slotW = 62;
-      const slotH = 42;
+      const slotH = 38;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -1209,6 +3073,9 @@
 
         const numeral = IMPERIAL_DIGITS[absTarget] || '零';
         ctx.save();
+        if (!matched && horrorLevel > 0) {
+          ctx.globalAlpha = runeFlickerAlpha;
+        }
         ctx.font = '700 18px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1250,7 +3117,7 @@
       ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, 3);
 
       const slotW = 62;
-      const slotH = 34;
+      const slotH = 30;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
@@ -1345,8 +3212,7 @@
       ctx.restore();
     }
 
-    renderAllBeads(ctx) {
-      // Draw unselected beads first, then selected/hovered/dragged beads on top so reticles never clip
+    renderAllBeads(ctx, horrorLevel) {
       const overlayBeads = [];
 
       for (let c = 0; c < this.rods.length; c++) {
@@ -1356,14 +3222,14 @@
           if (bead.hover || bead.selected || bead.dragging) {
             overlayBeads.push({ bead, rodX: rod.x });
           } else {
-            bead.render(ctx, rod.x, this.pulsePhase);
+            bead.render(ctx, rod.x, this.pulsePhase, horrorLevel);
           }
         }
       }
 
       for (let i = 0; i < overlayBeads.length; i++) {
         const { bead, rodX } = overlayBeads[i];
-        bead.render(ctx, rodX, this.pulsePhase);
+        bead.render(ctx, rodX, this.pulsePhase, horrorLevel);
       }
     }
 
@@ -1405,8 +3271,46 @@
         integrity: 100
       };
 
+      this.screenShake = 0;
+
+      // Ledger Lock Countdown & Psychological Horror Escalation System
+      this.ledger = new LedgerLockSystem();
+      this.ledger.onSlamImpact = () => {
+        this.screenShake = 1.65;
+        this.session.integrity = 0;
+        this.updateHUD();
+      };
+      this.ledger.onSlamComplete = () => {
+        this.setState(GameState.GAME_OVER);
+      };
+
       // Core Jade-Tablet Abacus Instance
-      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 505 });
+      this.abacus = new JadeAbacus({ columns: 9, width: 920, height: 455 });
+
+      // Wire Strategic Bridge & Cracking Stone Counterweight Callbacks
+      this.abacus.onBridgeFormed = (newCount) => {
+        this.session.score += 150 * newCount;
+        this.session.integrity = Math.min(100, this.session.integrity + 5 * newCount);
+        this.updateHUD();
+      };
+
+      this.abacus.onCounterweightImpact = ({ cushioned, knockedCount }) => {
+        if (cushioned) {
+          this.screenShake = 0.55;
+          this.session.score += 75;
+          this.updateHUD();
+          return;
+        }
+
+        this.screenShake = 1.35;
+        const damage = 12 + knockedCount * 4;
+        this.session.integrity = Math.max(0, this.session.integrity - damage);
+        this.updateHUD();
+
+        if (this.session.integrity <= 0 && !this.ledger.isSlamming) {
+          this.ledger.beginStoneSlam();
+        }
+      };
 
       // Atmospheric & Environment State
       this.ambientPulse = 0;
@@ -1791,6 +3695,10 @@
       }
     }
 
+    getChamberDuration(level) {
+      return Math.max(48, 72 - level * 4);
+    }
+
     bindUIEvents() {
       document.getElementById('btn-start').addEventListener('click', () => {
         this.resetSession();
@@ -1800,6 +3708,7 @@
       document.getElementById('btn-next-level').addEventListener('click', () => {
         if (this.session.level < this.session.maxLevels) {
           this.session.level += 1;
+          this.ledger.reset(this.getChamberDuration(this.session.level));
           this.abacus.loadChamberCipher(this.session.level);
           this.setState(GameState.PLAYING);
         } else {
@@ -1819,8 +3728,14 @@
     }
 
     checkChamberCompletion() {
-      if (this.currentState === GameState.PLAYING && this.abacus.isAllMatched()) {
-        this.session.score += 250 * this.session.level;
+      if (
+        this.currentState === GameState.PLAYING &&
+        !this.ledger.isSlamming &&
+        this.abacus.isAllMatched()
+      ) {
+        const bridgeBonus = this.abacus.bridges.length * 100;
+        const timeBonus = Math.ceil(this.ledger.remaining) * 5;
+        this.session.score += 250 * this.session.level + bridgeBonus + timeBonus;
         this.updateHUD();
         this.setState(GameState.LEVEL_COMPLETE);
       }
@@ -1829,9 +3744,8 @@
     bindInputEvents() {
       this.canvas.style.touchAction = 'none';
 
-      // Unified Pointer Down (Mouse + Touch + Pen)
       this.canvas.addEventListener('pointerdown', (e) => {
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
         const pt = this.screenToLogical(e.clientX, e.clientY);
         const grabbed = this.abacus.handlePointerDown(pt.x, pt.y);
         if (grabbed) {
@@ -1840,9 +3754,8 @@
         }
       });
 
-      // Unified Pointer Move (Drag Tracking + Hover Reticle)
       this.canvas.addEventListener('pointermove', (e) => {
-        if (this.currentState !== GameState.PLAYING) {
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) {
           this.canvas.style.cursor = 'default';
           return;
         }
@@ -1855,12 +3768,11 @@
         }
       });
 
-      // Unified Pointer Release / Cancel (Snap to Slot)
       const endPointerDrag = (e) => {
         if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(e.pointerId)) {
           this.canvas.releasePointerCapture(e.pointerId);
         }
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
 
         const changed = this.abacus.handlePointerUp();
         this.canvas.style.cursor = this.abacus.hoveredBead ? 'grab' : 'default';
@@ -1873,9 +3785,8 @@
       this.canvas.addEventListener('pointerup', endPointerDrag);
       this.canvas.addEventListener('pointercancel', endPointerDrag);
 
-      // Keyboard Controls: Arrows / WASD + Space / Enter
       window.addEventListener('keydown', (e) => {
-        if (this.currentState !== GameState.PLAYING) return;
+        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
 
         const key = e.key;
         if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
@@ -1896,14 +3807,16 @@
           if (changed) {
             this.checkChamberCompletion();
           }
+        } else if (key === 'c' || key === 'C') {
+          e.preventDefault();
+          this.abacus.spawnCounterweight(this.abacus.selectedRodIndex);
         } else if (key === '1') {
           this.session.score += 250;
           this.updateHUD();
           this.setState(GameState.LEVEL_COMPLETE);
         } else if (key === '2') {
-          this.session.integrity = 0;
-          this.updateHUD();
-          this.setState(GameState.GAME_OVER);
+          this.ledger.remaining = 0;
+          this.ledger.beginStoneSlam();
         }
       });
     }
@@ -1912,6 +3825,8 @@
       this.session.level = 1;
       this.session.score = 0;
       this.session.integrity = 100;
+      this.screenShake = 0;
+      this.ledger.reset(this.getChamberDuration(1));
       this.abacus.loadChamberCipher(1);
       this.updateHUD();
     }
@@ -1977,6 +3892,10 @@
     update(dt) {
       this.ambientPulse += dt * 2.2;
 
+      if (this.screenShake > 0) {
+        this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
+      }
+
       for (let i = 0; i < this.fogLayers.length; i++) {
         const fog = this.fogLayers[i];
         fog.x += fog.speed * dt;
@@ -2008,12 +3927,25 @@
       }
 
       if (this.currentState === GameState.PLAYING) {
-        this.abacus.update(dt);
+        this.ledger.update(dt);
+        this.abacus.update(dt, this.ledger.isSlamming);
       }
     }
 
     render(alpha) {
       const ctx = this.ctx;
+      ctx.save();
+
+      let shakeX = this.ledger.microShakeX;
+      let shakeY = this.ledger.microShakeY;
+      if (this.screenShake > 0) {
+        const mag = this.screenShake * 6;
+        shakeX += (Math.random() - 0.5) * mag * 2;
+        shakeY += (Math.random() - 0.5) * mag * 2;
+      }
+      if (shakeX !== 0 || shakeY !== 0) {
+        ctx.translate(shakeX, shakeY);
+      }
 
       // 1. Pre-baked Imperial Terrace Gardens Backdrop
       ctx.drawImage(this.offscreenBg, 0, 0);
@@ -2024,14 +3956,27 @@
       // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Active Gameplay Jade-Tablet Abacus
+      // 4. Active Gameplay Jade-Tablet Abacus, Counterweights & Ledger Lock Scroll Bar
       if (this.currentState === GameState.PLAYING) {
-        this.abacus.render(ctx);
+        this.abacus.render(
+          ctx,
+          this.ledger.horrorIntensity,
+          this.ledger.runeFlickerAlpha
+        );
+        this.ledger.renderScrollBar(ctx, this.abacus.y);
       }
 
-      // 5. Foreground Firefly & Ash Particles + Vignette
+      // 5. Foreground Firefly & Ash Particles + Base Vignette
       this.renderParticles(ctx);
       this.renderVignette(ctx);
+
+      // 6. Psychological Horror Escalation & Stone-Slam Lockout Overlay
+      if (this.currentState === GameState.PLAYING) {
+        this.ledger.renderHorrorAtmosphere(ctx);
+        this.ledger.renderStoneSlamOverlay(ctx);
+      }
+
+      ctx.restore();
     }
 
     renderFogLayers(ctx) {
@@ -2109,7 +4054,7 @@
 
       const jadePulse = 0.85 + Math.sin(this.ambientPulse * 1.1) * 0.15;
       const centerX = LOGICAL_WIDTH / 2;
-      const centerY = LOGICAL_HEIGHT / 2 + 24;
+      const centerY = LOGICAL_HEIGHT / 2 + 78;
       const jadeRadius = 480 * jadePulse;
 
       const jadeAura = ctx.createRadialGradient(
