@@ -1,66 +1,346 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>G0744: Jade Abacus</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>G0744: Jade Abacus — Imperial Edition</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main id="viewport-wrapper">
-    <div id="game-container">
-      <canvas id="gameCanvas" width="1280" height="720" aria-label="G0744: Jade Abacus Game Viewport"></canvas>
+<div id="game-wrapper">
+  <canvas id="gameCanvas"></canvas>
 
-      <!-- Overlaid UI Layer -->
-      <div id="ui-layer">
-        <!-- Persistent HUD -->
-        <header id="hud" class="hidden">
-          <div class="hud-group">
-            <span class="hud-label">CHAMBER</span>
-            <span id="hud-level" class="hud-value">01</span>
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast-banner hidden"></div>
+
+  <!-- FLOATING IN-GAME HUD -->
+  <div id="hud-layer" class="hidden">
+    <div class="hud-top">
+      <!-- Left Pill: Archivist Identity + Vitality + Shards -->
+      <div class="glass-pill hud-group">
+        <div id="hud-avatar" class="avatar-badge hud-avatar-sm">🐉</div>
+        <div class="hud-stat">
+          <span id="hud-username" class="hud-label hud-user-accent">ARCHIVIST</span>
+          <div class="vitality-track" title="Spirit Vitality">
+            <div id="hud-hp-bar" class="vitality-fill"></div>
           </div>
-          <div class="hud-group">
-            <span class="hud-label">RESONANCE</span>
-            <span id="hud-score" class="hud-value">0000</span>
-          </div>
-          <div class="hud-group">
-            <span class="hud-label">INTEGRITY</span>
-            <span id="hud-integrity" class="hud-value">100%</span>
-          </div>
-        </header>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">SHARDS</span>
+          <span id="hud-shards" class="hud-val mono gold-text">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-val mono">0</span>
+        </div>
+      </div>
 
-        <!-- State Overlay Screens -->
-        <section id="overlay-menu" class="overlay-panel active" role="dialog" aria-labelledby="title-main">
-          <p class="serial-tag">ARTIFACT // G0744</p>
-          <h1 id="title-main" class="imperial-title">JADE ABACUS</h1>
-          <p class="subtitle">ALIGN THE IMPERIAL BEADS. SEAL THE VOID.</p>
-          <button id="btn-start" class="jade-btn" type="button">INITIATE SEQUENCE</button>
-        </section>
+      <!-- Center Pill: Terrace Objective + Columns Balanced + Ledger Timer -->
+      <div class="glass-pill hud-group">
+        <div class="hud-stat">
+          <span id="hud-terrace" class="hud-label jade-text">TERRACE I</span>
+          <span id="hud-balanced" class="hud-val mono">0 / 2 BALANCED</span>
+        </div>
+        <div class="hud-divider"></div>
+        <div class="hud-stat">
+          <span class="hud-label">LEDGER LOCK</span>
+          <span id="hud-timer" class="hud-val mono gold-text">01:30</span>
+        </div>
+      </div>
 
-        <section id="overlay-level-complete" class="overlay-panel hidden" role="dialog" aria-labelledby="title-level-complete">
-          <p class="serial-tag">HARMONY ACHIEVED</p>
-          <h2 id="title-level-complete" class="imperial-title">CHAMBER SEALED</h2>
-          <p id="level-summary" class="subtitle">RESONANCE CALCULATION COMPLETE.</p>
-          <button id="btn-next-level" class="jade-btn" type="button">DESCEND DEEPER</button>
-        </section>
-
-        <section id="overlay-game-over" class="overlay-panel hidden" role="dialog" aria-labelledby="title-game-over">
-          <p class="serial-tag">CALCULATION FRACTURED</p>
-          <h2 id="title-game-over" class="imperial-title">DISSOLUTION</h2>
-          <p class="subtitle">THE ABACUS HAS SHATTERED INTO OBSIDIAN DUST.</p>
-          <button id="btn-retry" class="jade-btn" type="button">RECONSTRUCT</button>
-        </section>
-
-        <section id="overlay-victory" class="overlay-panel hidden" role="dialog" aria-labelledby="title-victory">
-          <p class="serial-tag">GRAND EQUILIBRIUM</p>
-          <h2 id="title-victory" class="imperial-title">ASCENSION</h2>
-          <p class="subtitle">ALL IMPERIAL CIPHERS RECONCILED.</p>
-          <button id="btn-restart" class="jade-btn" type="button">NEW CYCLE</button>
-        </section>
+      <!-- Right Pill: Quick Actions -->
+      <div class="glass-pill hud-group hud-actions-pill">
+        <button id="hud-btn-pulse" class="btn btn-gold btn-sm" title="Spirit Pulse [F]">✨ Pulse [F]</button>
+        <button id="hud-btn-mute" class="btn btn-icon" title="Toggle Audio">🔊</button>
+        <button id="hud-btn-help" class="btn btn-icon" title="Polarity Codex">?</button>
+        <button id="hud-btn-restart" class="btn btn-icon" title="Instant Restart [R]">↻</button>
+        <button id="hud-btn-pause" class="btn btn-icon" title="Pause [Esc]">❚❚</button>
       </div>
     </div>
-  </main>
 
-  <script src="game.js"></script>
+    <div class="hud-bottom">
+      <div id="hud-hint" class="glass-pill hint-pill">
+        Drag jade beads vertically (or stand near a column & press <b>E / Q</b>) to match Target Sums. Pair <b>Yang (+Gold)</b> & <b>Yin (-Cyan)</b> beads side-by-side to forge spirit bridges!
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. ARCHIVIST LOGIN & PROFILE SCREEN -->
+  <div id="screen-login" class="screen-overlay">
+    <div class="glass-panel login-shell">
+      <!-- Left: Existing Profiles -->
+      <div class="flex-col-between">
+        <div>
+          <div class="brand-kicker">G0744 • IMPERIAL ARCHIVE</div>
+          <h1 class="title-hero">JADE ABACUS</h1>
+          <p class="muted-desc">
+            Sign in with an Imperial Archivist seal to preserve your terrace progress, high scores, and unlocked relics.
+          </p>
+          <div id="profile-list" class="profile-list"></div>
+        </div>
+
+        <div class="login-footer">
+          <button id="btn-guest-login" class="btn full-width">👤 Enter as Wandering Guest</button>
+        </div>
+      </div>
+
+      <!-- Right: Register New Archivist -->
+      <div class="register-box">
+        <div>
+          <h3 class="section-heading jade-text">Inscribe New Archivist</h3>
+          <p class="sub-desc">Create a persistent local profile with an optional 4-digit Cipher PIN.</p>
+
+          <label class="hud-label field-label">Archivist Name</label>
+          <input id="reg-name" class="input-field" type="text" maxlength="18" placeholder="e.g., Master Wei" autocomplete="off">
+
+          <label class="hud-label field-label">Imperial Seal Avatar</label>
+          <div id="avatar-picker" class="avatar-picker">
+            <div class="avatar-option selected" data-avatar="🐉">
+              <div class="avatar-emoji">🐉</div>
+              <div class="avatar-name">Dragon</div>
+            </div>
+            <div class="avatar-option" data-avatar="🪷">
+              <div class="avatar-emoji">🪷</div>
+              <div class="avatar-name">Lotus</div>
+            </div>
+            <div class="avatar-option" data-avatar="🏮">
+              <div class="avatar-emoji">🏮</div>
+              <div class="avatar-name">Lantern</div>
+            </div>
+            <div class="avatar-option" data-avatar="🦢">
+              <div class="avatar-emoji">🦢</div>
+              <div class="avatar-name">Crane</div>
+            </div>
+          </div>
+
+          <label class="hud-label field-label">4-Digit Cipher PIN (Optional)</label>
+          <input id="reg-pin" class="input-field mono" type="password" inputmode="numeric" maxlength="4" placeholder="Leave blank for open access">
+        </div>
+
+        <button id="btn-create-profile" class="btn btn-primary full-width btn-lg">✦ Inscribe & Enter Archive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PIN VERIFICATION MODAL -->
+  <div id="screen-pin" class="screen-overlay hidden z-top">
+    <div class="glass-panel modal-card pin-card">
+      <div id="pin-avatar" class="avatar-badge pin-avatar">🐉</div>
+      <h2 id="pin-title" class="jade-text">Verify Cipher PIN</h2>
+      <p class="sub-desc">Enter the 4-digit seal code for this Archivist.</p>
+      <input id="pin-verify-input" class="input-field mono pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+      <div class="btn-row">
+        <button id="btn-pin-cancel" class="btn flex-1">Cancel</button>
+        <button id="btn-pin-submit" class="btn btn-primary flex-1">Unlock Seal</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. TWO-COLUMN MAIN MENU -->
+  <div id="screen-menu" class="screen-overlay hidden">
+    <div class="menu-shell">
+      <!-- Top Profile Bar -->
+      <div class="glass-panel menu-topbar">
+        <div class="profile-summary">
+          <div id="menu-avatar" class="avatar-badge">🐉</div>
+          <div>
+            <div class="profile-title-row">
+              <span id="menu-username" class="profile-name">Master Wei</span>
+              <span id="menu-rank" class="rank-badge">Novice Scribe</span>
+            </div>
+            <div id="menu-stats-line" class="profile-stats">
+              Terraces Cleared: 0/3 • Best Score: 0 • Shards: 0
+            </div>
+          </div>
+        </div>
+        <div>
+          <button id="btn-switch-user" class="btn btn-sm">⇄ Switch Archivist</button>
+        </div>
+      </div>
+
+      <!-- Main Two-Column Body -->
+      <div class="menu-grid">
+        <!-- Left Column: Navigation & Campaign -->
+        <div class="glass-panel panel-padded">
+          <div class="brand-kicker">G0744 • SLIDE-DRIVEN HORROR</div>
+          <h1 class="title-hero menu-title">JADE ABACUS</h1>
+          <p class="muted-desc">
+            Navigate cursed moonlit terrace gardens. Slide jade bead counters to balance column sums and bridge the abyss before the stone ledger seals forever.
+          </p>
+
+          <div class="menu-nav-stack">
+            <button id="btn-play-continue" class="btn btn-primary menu-nav-btn">
+              <span>▶ Enter Terrace I</span>
+              <span class="mono badge-tag">PLAY</span>
+            </button>
+            <button id="btn-open-levels" class="btn menu-nav-btn">
+              <span>⛩ Terrace Selection</span>
+              <span id="menu-level-badge" class="mono badge-tag jade-text">1 / 3 UNLOCKED</span>
+            </button>
+            <button id="btn-open-seals" class="btn menu-nav-btn">
+              <span>🏅 Imperial Seals (Achievements)</span>
+              <span id="menu-seals-badge" class="mono badge-tag gold-text">0 / 6</span>
+            </button>
+            <button id="btn-open-settings" class="btn menu-nav-btn">
+              <span>⚙ Sanctuary & Accessibility Settings</span>
+              <span class="mono badge-tag muted-text">AUDIO / UI</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column: Interactive Polarity & Controls Codex -->
+        <div class="glass-panel panel-padded flex-col-between">
+          <div>
+            <h3 class="section-heading gold-text">📜 Archivist's Field Codex</h3>
+            <p class="sub-desc">
+              Each vertical jade rod is divided by the <b>Heavenly Beam</b>. Slide beads across the beam to match the column's <b>Target Sum</b>.
+            </p>
+
+            <div class="codex-diagram">
+              <div class="codex-kicker">Opposite Polarity Bridge Rule</div>
+              <div class="bridge-demo">
+                <span class="bead-pill bead-yang">☀ YANG (+Gold)</span>
+                <span class="bridge-spark">══⚡══</span>
+                <span class="bead-pill bead-yin">☾ YIN (-Cyan)</span>
+              </div>
+              <p class="codex-note">
+                Aligning a <b>Yang</b> bead and a <b>Yin</b> bead at the same height on adjacent rods locks them into a solid <b>Spirit Bridge</b> and shields them from cracking counterweights!
+              </p>
+            </div>
+
+            <div class="controls-grid">
+              <div class="control-tile">
+                <b class="jade-text">Move & Jump:</b><br><span>A / D or Arrows + Space</span>
+              </div>
+              <div class="control-tile">
+                <b class="gold-text">Slide Beads:</b><br><span>Mouse Drag or E / Q</span>
+              </div>
+              <div class="control-tile">
+                <b class="cyan-text">Spirit Pulse:</b><br><span>Press F (Banish Wraiths)</span>
+              </div>
+              <div class="control-tile">
+                <b class="crimson-text">Counterweights:</b><br><span>Watch for falling dust!</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="codex-footer">
+            <span>Difficulty: <b id="menu-diff-label">Archivist (Normal)</b></span>
+            <span>60 FPS HTML5 Canvas</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. LEVEL SELECTION MODAL -->
+  <div id="screen-levels" class="screen-overlay hidden">
+    <div class="glass-panel modal-card">
+      <div class="modal-header">
+        <h2 class="jade-text">⛩ Select Imperial Terrace</h2>
+        <button class="btn btn-icon close-modal">✕</button>
+      </div>
+      <div id="level-cards-container" class="level-grid"></div>
+      <div class="modal-footer-right">
+        <button class="btn close-modal">Back to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. ACHIEVEMENTS (IMPERIAL SEALS) MODAL -->
+  <div id="screen-seals" class="screen-overlay hidden">
+    <div class="glass-panel modal-card">
+      <div class="modal-header">
+        <h2 class="gold-text">🏅 Imperial Seals</h2>
+        <button class="btn btn-icon close-modal">✕</button>
+      </div>
+      <div id="seals-container" class="seal-grid"></div>
+      <div class="modal-footer-right">
+        <button class="btn close-modal">Back to Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. SETTINGS & ACCESSIBILITY MODAL -->
+  <div id="screen-settings" class="screen-overlay hidden">
+    <div class="glass-panel modal-card settings-card">
+      <div class="modal-header">
+        <h2 class="jade-text">⚙ Sanctuary Settings</h2>
+        <button class="btn btn-icon close-modal">✕</button>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Ambient Drone & Music</div>
+          <div class="setting-sub">Haunting guqin & wind synthesis</div>
+        </div>
+        <input id="set-music" type="range" min="0" max="100" value="55">
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Jade & Stone Sound FX</div>
+          <div class="setting-sub">Bead clicks, polarity locks, stone impacts</div>
+        </div>
+        <input id="set-sfx" type="range" min="0" max="100" value="75">
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Challenge Difficulty</div>
+          <div class="setting-sub">Cursed mode speeds up the Ledger timer</div>
+        </div>
+        <select id="set-diff" class="input-field diff-select">
+          <option value="normal">Archivist (Normal)</option>
+          <option value="cursed">Cursed (Hard)</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Colorblind Polarity Glyphs</div>
+          <div class="setting-sub">Display ☀ (Yang) and ☾ (Yin) symbols on beads</div>
+        </div>
+        <input id="set-colorblind" type="checkbox" checked class="setting-check">
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Large UI Text Scale (110%)</div>
+          <div class="setting-sub">Increases readability of HUD and menus</div>
+        </div>
+        <input id="set-largeui" type="checkbox" class="setting-check">
+      </div>
+
+      <div class="setting-row no-border">
+        <div>
+          <div class="setting-title">Reduced Motion & Screen Shake</div>
+          <div class="setting-sub">Softens seismic counterweight impacts</div>
+        </div>
+        <input id="set-reducedmotion" type="checkbox" class="setting-check">
+      </div>
+
+      <div class="settings-footer">
+        <button id="btn-fullscreen" class="btn">⛶ Toggle Fullscreen</button>
+        <button class="btn btn-primary close-modal">Save & Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. PAUSE / VICTORY / GAME OVER MODAL -->
+  <div id="screen-state" class="screen-overlay hidden z-mid">
+    <div class="glass-panel modal-card state-card">
+      <div id="state-kicker" class="brand-kicker">LEDGER PAUSED</div>
+      <h2 id="state-title" class="state-heading jade-text">Sanctuary Suspended</h2>
+      <p id="state-desc" class="muted-desc">
+        Take a breath before the stone ledger resumes counting.
+      </p>
+      <div id="state-stats" class="codex-diagram mono state-stats hidden"></div>
+      <div id="state-actions" class="state-actions"></div>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
 </body>
 </html>
