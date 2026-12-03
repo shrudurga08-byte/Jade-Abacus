@@ -1,10 +1,11 @@
 /**
  * G0744: Jade Abacus
- * Core Architecture: Fixed-Timestep Loop, HiDPI Logical Scaling, State Machine,
- * Procedural Imperial Terrace Gardens Renderer, Dynamic Column-Count Jade-Tablet Abacus,
- * Polarity-Based Spring-Physics Bead Entities, Opposite Polarity Bridges,
- * Ledger Lock Countdown, Cracking Stone Counterweights, 2D Collision Physics,
- * and Level 1 Introductory Outer Terrace Layout with Diegetic Hints
+ * Production-Audited Engine Architecture:
+ *  - Fixed-Timestep 60 Hz Simulation Loop with Delta Clamping & Clean Teardown
+ *  - HiDPI Logical Resolution Scaling (1280x720) with Pre-Baked Offscreen Environments
+ *  - Deterministic Solvability Verification for Stage I (2-Node) & Stage II (4-Node)
+ *  - 2D AABB Rod Chain-Sliding Physics & Circle-to-Box Counterweight Collision Solver
+ *  - Unified Mouse/Touch Drag-and-Snap + Full Keyboard-Only Playability
  */
 
 (function () {
@@ -34,11 +35,14 @@
     YIN: 'YIN'    // Negative (-) / Cyan-Jade
   });
 
-  // Traditional Chinese Numerals (0–9) & Imperial Place-Value Runes
+  // Traditional Chinese Numerals (0–9), Place-Value Runes, and Stage Numerals
   const IMPERIAL_DIGITS = Object.freeze(['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']);
   const PLACE_RUNES = Object.freeze(['京', '兆', '億', '萬', '仟', '佰', '拾', '壹', '分']);
+  const ROMAN_STAGES = Object.freeze(['I', 'II', 'III', 'IV', 'V']);
 
-  // Deterministic PRNG (Mulberry32)
+  /**
+   * Deterministic Mulberry32 PRNG for consistent stonework, moss, and mineral veins.
+   */
   function createSeededRandom(seed) {
     let a = seed >>> 0;
     return function () {
@@ -133,13 +137,48 @@
   });
 
   /**
+   * Smooth Damped Harmonic Camera Shake Controller
+   */
+  class CameraShake {
+    constructor() {
+      this.trauma = 0;
+      this.time = 0;
+      this.offsetX = 0;
+      this.offsetY = 0;
+    }
+
+    addTrauma(amount) {
+      this.trauma = Math.min(1.6, this.trauma + amount);
+    }
+
+    reset() {
+      this.trauma = 0;
+      this.offsetX = 0;
+      this.offsetY = 0;
+    }
+
+    update(dt) {
+      this.time += dt * 42.0;
+      if (this.trauma > 0) {
+        this.trauma = Math.max(0, this.trauma * Math.exp(-dt * 4.6) - dt * 0.35);
+        const shakeMag = Math.pow(this.trauma, 1.8) * 14.0;
+        this.offsetX = (Math.sin(this.time * 1.13) + Math.cos(this.time * 2.37) * 0.5) * shakeMag;
+        this.offsetY = (Math.cos(this.time * 1.41) + Math.sin(this.time * 2.11) * 0.5) * shakeMag;
+      } else {
+        this.offsetX = 0;
+        this.offsetY = 0;
+      }
+    }
+  }
+
+  /**
    * Individual Interactive Bead Entity
    */
   class Bead {
     constructor({ rodIndex, rodX, deck, slotIndex, beadSlotId, value, polarity, restY, activeY, rx, ry }) {
       this.rodIndex = rodIndex;
       this.rodX = rodX;
-      this.deck = deck; // 'HEAVEN' or 'EARTH'
+      this.deck = deck;
       this.slotIndex = slotIndex;
       this.beadSlotId = beadSlotId;
       this.value = value;
@@ -214,6 +253,9 @@
         this.vy += impulse;
         if (forceSnap) {
           this.impactPulse = 1.0;
+          if (window.JadeAudio) {
+            window.JadeAudio.playBeadClack(this.polarity === Polarity.YIN, 1.0);
+          }
         }
       }
     }
@@ -574,6 +616,7 @@
       this.state = 'CRACKING';
       this.swayPhase = Math.random() * Math.PI * 2;
       this.dustTimer = 0;
+      this.crackSoundTimer = 0;
       this.shatterTimer = 0;
 
       this.cracks = this.generateCrackPaths();
@@ -601,6 +644,11 @@
         w: this.width,
         h: this.height
       };
+    }
+
+    clearParticles() {
+      this.dustParticles.length = 0;
+      this.shatterShards.length = 0;
     }
 
     generateCrackPaths() {
@@ -646,6 +694,7 @@
     }
 
     spawnDustParticle(isWarningBurst = false) {
+      if (this.dustParticles.length > 48) return;
       this.dustParticles.push({
         x: this.x + (Math.random() - 0.5) * (this.width * 0.85),
         y: this.y + this.height * 0.45,
@@ -663,7 +712,7 @@
       this.state = 'SHATTERING';
       this.shatterTimer = 0.85;
 
-      const shardCount = 24;
+      const shardCount = 26;
       for (let i = 0; i < shardCount; i++) {
         const angle = -Math.PI + Math.random() * Math.PI;
         const speed = 110 + Math.random() * 260;
@@ -714,6 +763,9 @@
         const rem = this.timeRemaining;
         if (rem <= this.warningWindow && this.state === 'CRACKING') {
           this.state = 'WARNING';
+          if (window.JadeAudio) {
+            window.JadeAudio.playStoneGrind(0.45);
+          }
         }
 
         if (this.state === 'WARNING') {
@@ -726,6 +778,14 @@
           if (this.dustTimer <= 0) {
             this.dustTimer = Math.max(0.025, 0.085 - urgency * 0.055);
             this.spawnDustParticle(true);
+          }
+
+          this.crackSoundTimer -= dt;
+          if (this.crackSoundTimer <= 0) {
+            this.crackSoundTimer = Math.max(0.28, 0.65 - urgency * 0.35);
+            if (window.JadeAudio) {
+              window.JadeAudio.playStoneCrack(urgency);
+            }
           }
         } else {
           this.x = this.rodX + Math.sin(this.swayPhase) * (1.2 + (this.crackProgress / 100) * 1.4);
@@ -1055,6 +1115,9 @@
 
         if (this.slamProgress >= 0.36 && !this.slamImpactTriggered) {
           this.slamImpactTriggered = true;
+          if (window.JadeAudio) {
+            window.JadeAudio.playStoneSlam();
+          }
           if (typeof this.onSlamImpact === 'function') {
             this.onSlamImpact();
           }
@@ -1079,8 +1142,13 @@
       }
 
       if (this.horrorIntensity > 0) {
+        const prevBeatPhase = this.heartbeatPhase;
         const beatHz = 1.2 + this.horrorIntensity * 1.4;
         this.heartbeatPhase = (this.heartbeatPhase + dt * beatHz) % 1.0;
+
+        if (prevBeatPhase > this.heartbeatPhase && window.JadeAudio) {
+          window.JadeAudio.playHeartbeat(this.horrorIntensity);
+        }
 
         const lub = Math.exp(-Math.pow((this.heartbeatPhase - 0.12) / 0.045, 2));
         const dub = 0.68 * Math.exp(-Math.pow((this.heartbeatPhase - 0.28) / 0.045, 2));
@@ -1111,10 +1179,9 @@
 
     renderScrollBar(ctx, abacusY, level = 1) {
       const trackWidth = 640;
-      const trackHeight = 22;
+      const trackHeight = 20;
       const trackX = (LOGICAL_WIDTH - trackWidth) / 2;
-      // On Level 1 (no overhead counterweights), position the Ledger Scroll closer above the Abacus
-      const trackY = level === 1 ? abacusY - 58 : abacusY - 122;
+      const trackY = level === 1 ? abacusY - 56 : abacusY - 122;
 
       const r = this.ratio;
       const dread = this.horrorIntensity;
@@ -1189,22 +1256,6 @@
 
       const rollerX = trackX + openWidth - 6;
       this.drawScrollRoller(ctx, rollerX, trackY - 5, 14, trackHeight + 10, true, dread);
-
-      ctx.save();
-      ctx.globalAlpha = dread > 0 ? Math.max(0.55, this.runeFlickerAlpha) : 1.0;
-      ctx.font = '700 11px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = dread > 0 ? '#ffb8a8' : '#e2ece8';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-      ctx.shadowBlur = 5;
-
-      const statusText =
-        dread > 0
-          ? `⚠ LEDGER SEAL CLOSING: ${this.remaining.toFixed(1)}s ⚠`
-          : `IMPERIAL LEDGER SEAL  •  ${this.remaining.toFixed(1)}s`;
-      ctx.fillText(statusText, LOGICAL_WIDTH / 2, trackY - 11);
-      ctx.restore();
 
       ctx.restore();
     }
@@ -1369,57 +1420,52 @@
 
   /**
    * Modular Jade-Tablet Abacus Assembly
-   * Dynamically supports 2 columns (Level 1 introductory tablet) up to 9 columns (deep chambers),
-   * complete with on-canvas diegetic hints in Level 1.
    */
   class JadeAbacus {
     constructor(options = {}) {
-      this.columns = options.columns || 9;
-      this.width = options.width || 920;
+      this.columns = options.columns || 2;
+      this.width = options.width || 390;
       this.height = options.height || 455;
       this.x = (LOGICAL_WIDTH - this.width) / 2;
-      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 78;
+      this.y = (LOGICAL_HEIGHT - this.height) / 2 + 44;
 
-      // Internal Structural Geometry
       this.frameThickness = 22;
-      this.headerHeight = 48;
-      this.footerHeight = 42;
+      this.headerHeight = 52;
+      this.footerHeight = 46;
       this.beamThickness = 14;
 
       this.innerLeft = this.x + this.frameThickness;
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 96;
+      this.beamY = this.innerTop + 94;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
 
-      // Bead Dimensions
       this.beadRx = 27;
       this.beadRy = 13;
-      this.beadStep = 30;
+      this.beadStep = 29;
 
-      // Procedural Vein Texture Cache
-      this.veinTexture = this.bakeJadeVeins();
+      this.veinCache = new Map();
+      this.veinTexture = this.getCachedVeinTexture(this.columns, this.width, this.height);
 
-      // Column & Selection State
       this.rods = [];
       this.pulsePhase = 0;
       this.selectedRodIndex = 0;
       this.selectedBeadIndex = 1;
       this.hoveredBead = null;
 
-      // Active Dragging, Ripples, Shockwaves, Sparks, Bridges & Floating Telemetry
       this.dragState = null;
       this.snapRipples = [];
       this.shockwaves = [];
       this.impactSparks = [];
       this.bridges = [];
-      this.floatingNotices = [];
+      this.floatingPopups = [];
+
       this.onBridgeFormed = null;
+      this.onColumnBalanced = null;
       this.onCounterweightImpact = null;
 
-      // Cracking Stone Counterweights Hazard Management
       this.counterweights = [];
       this.spawnTimer = 3.0;
       this.currentLevel = 1;
@@ -1429,8 +1475,23 @@
     }
 
     /**
-     * Rebuilds the Abacus tablet dimensions and rod layout for a given column count.
+     * Purges all transient particles, shockwaves, bridges, counterweights, and pointer drag state.
      */
+    clearTransientState() {
+      this.dragState = null;
+      this.hoveredBead = null;
+      this.snapRipples.length = 0;
+      this.shockwaves.length = 0;
+      this.impactSparks.length = 0;
+      this.bridges.length = 0;
+      this.floatingPopups.length = 0;
+
+      for (let i = 0; i < this.counterweights.length; i++) {
+        this.counterweights[i].clearParticles();
+      }
+      this.counterweights.length = 0;
+    }
+
     configureLayout({ columns, width, height, offsetY }) {
       this.columns = columns;
       this.width = width;
@@ -1442,15 +1503,15 @@
       this.innerRight = this.x + this.width - this.frameThickness;
       this.innerTop = this.y + this.frameThickness + this.headerHeight;
       this.innerBottom = this.y + this.height - this.frameThickness - this.footerHeight;
-      this.beamY = this.innerTop + 96;
+      this.beamY = this.innerTop + 94;
 
       this.colSpacing = (this.innerRight - this.innerLeft) / (this.columns + 1);
-      this.veinTexture = this.bakeJadeVeins();
+      this.veinTexture = this.getCachedVeinTexture(columns, width, height);
       this.initRods();
     }
 
     initRods() {
-      this.rods = [];
+      this.rods.length = 0;
       const runeStart = Math.max(0, PLACE_RUNES.length - this.columns);
 
       for (let c = 0; c < this.columns; c++) {
@@ -1463,6 +1524,7 @@
           currentSum: 0,
           isMatched: false,
           matchGlow: 0,
+          balanceFlash: 0,
           sumPulse: 0,
           impactFlash: 0,
           cushionedFlash: 0,
@@ -1524,18 +1586,21 @@
       return bottomLimit - (3 - beadIndex) * this.beadStep;
     }
 
-    bakeJadeVeins() {
-      const tex = document.createElement('canvas');
-      tex.width = this.width;
-      tex.height = this.height;
-      const tctx = tex.getContext('2d');
-      const rand = createSeededRandom(884219 + this.columns * 31);
+    getCachedVeinTexture(columns, width, height) {
+      const key = `${columns}_${width}_${height}`;
+      if (this.veinCache.has(key)) {
+        return this.veinCache.get(key);
+      }
 
-      tctx.clearRect(0, 0, this.width, this.height);
+      const tex = document.createElement('canvas');
+      tex.width = width;
+      tex.height = height;
+      const tctx = tex.getContext('2d');
+      const rand = createSeededRandom(884219 + columns * 31);
 
       for (let i = 0; i < 42; i++) {
-        const vx = rand() * this.width;
-        const vy = rand() * this.height;
+        const vx = rand() * width;
+        const vy = rand() * height;
         const vr = 24 + rand() * 75;
         const grad = tctx.createRadialGradient(vx, vy, 2, vx, vy, vr);
         grad.addColorStop(0, 'rgba(46, 229, 157, 0.08)');
@@ -1548,8 +1613,8 @@
       }
 
       for (let v = 0; v < 28; v++) {
-        let cx = rand() * this.width;
-        let cy = rand() * this.height;
+        let cx = rand() * width;
+        let cy = rand() * height;
         tctx.strokeStyle =
           rand() < 0.45 ? 'rgba(130, 255, 200, 0.14)' : 'rgba(6, 14, 11, 0.35)';
         tctx.lineWidth = rand() < 0.3 ? 1.4 : 0.8;
@@ -1565,143 +1630,59 @@
         tctx.stroke();
       }
 
+      this.veinCache.set(key, tex);
       return tex;
     }
 
     /**
-     * Loads the chamber cipher.
-     * Level 1: Single-screen introductory layout in the quiet outer Imperial Terrace Garden,
-     *          featuring a 2-column Jade Abacus, clear target sums, and zero counterweights.
-     * Levels 2+: Deeper chambers scaling up to 9 columns with Cracking Stone Counterweights.
+     * Mathematical Solvability Guarantee:
+     * Enumerates all valid contiguous Soroban states (heaven in {0,1}, earthCount in {0..4})
+     * for each rod and verifies its targetSum is strictly achievable.
      */
+    verifySolvability() {
+      this.rods.forEach((rod) => {
+        const achievableSums = new Set();
+        for (let h = 0; h <= 1; h++) {
+          const heavenVal = h === 1 ? rod.heavenBead.signedValueWhenActive() : 0;
+          for (let eCount = 0; eCount <= rod.earthBeads.length; eCount++) {
+            let earthSum = 0;
+            for (let k = 0; k < eCount; k++) {
+              earthSum += rod.earthBeads[k].signedValueWhenActive();
+            }
+            achievableSums.add(heavenVal + earthSum);
+          }
+        }
+
+        if (!achievableSums.has(rod.targetSum)) {
+          // Fallback to guaranteed non-zero achievable sum if ever out of range
+          rod.targetSum = rod.earthBeads[0].signedValueWhenActive();
+          this.recalculateRod(rod, false);
+        }
+      });
+    }
+
     loadChamberCipher(level = 1) {
       this.currentLevel = level;
-      this.dragState = null;
-      this.snapRipples = [];
-      this.shockwaves = [];
-      this.impactSparks = [];
-      this.bridges = [];
-      this.floatingNotices = [];
-      this.counterweights = [];
+      this.clearTransientState();
 
       if (level === 1) {
         this.loadIntroductoryLevel1();
-        return;
+      } else {
+        this.loadSanctumLevel2();
       }
 
-      // Deeper Chambers (Levels 2–5): Scale columns from 5 up to 9
-      const colCount = Math.min(9, 3 + level * 2);
-      const tabletWidth = Math.min(920, 260 + colCount * 74);
-      this.configureLayout({
-        columns: colCount,
-        width: tabletWidth,
-        height: 455,
-        offsetY: 78
-      });
-
-      const rand = createSeededRandom(9000 + level * 137);
-
-      this.rods.forEach((rod, cIdx) => {
-        rod.impactFlash = 0;
-        rod.cushionedFlash = 0;
-        const preferYang = cIdx % 2 === 0;
-        rod.heavenBead.polarity =
-          rand() < 0.72
-            ? preferYang
-              ? Polarity.YANG
-              : Polarity.YIN
-            : preferYang
-              ? Polarity.YIN
-              : Polarity.YANG;
-        rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
-
-        let yinCount = rod.heavenBead.polarity === Polarity.YIN ? 1 : 0;
-        let yangCount = rod.heavenBead.polarity === Polarity.YANG ? 1 : 0;
-
-        rod.earthBeads.forEach((eb, idx) => {
-          if (idx === 3 && yinCount === 0) {
-            eb.polarity = Polarity.YIN;
-          } else if (idx === 3 && yangCount === 0) {
-            eb.polarity = Polarity.YANG;
-          } else {
-            const altYang = (cIdx + idx) % 2 === 0;
-            eb.polarity =
-              rand() < 0.75
-                ? altYang
-                  ? Polarity.YANG
-                  : Polarity.YIN
-                : altYang
-                  ? Polarity.YIN
-                  : Polarity.YANG;
-          }
-
-          if (eb.polarity === Polarity.YIN) yinCount++;
-          else yangCount++;
-
-          eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
-        });
-      });
-
-      const solutionStates = this.rods.map(() => ({
-        heaven: rand() < 0.5,
-        earthCount: 1 + Math.floor(rand() * 3)
-      }));
-
-      const bridgeCol = Math.min(this.columns - 2, 1 + Math.floor(rand() * (this.columns - 3)));
-      const sharedRow = 0;
-      if (
-        this.rods[bridgeCol].earthBeads[sharedRow].polarity !==
-        this.rods[bridgeCol + 1].earthBeads[sharedRow].polarity
-      ) {
-        solutionStates[bridgeCol].earthCount = Math.max(1, solutionStates[bridgeCol].earthCount);
-        solutionStates[bridgeCol + 1].earthCount = Math.max(
-          1,
-          solutionStates[bridgeCol + 1].earthCount
-        );
-      }
-
-      this.rods.forEach((rod, cIdx) => {
-        const sol = solutionStates[cIdx];
-        let target = sol.heaven ? rod.heavenBead.signedValueWhenActive() : 0;
-        for (let k = 0; k < sol.earthCount; k++) {
-          target += rod.earthBeads[k].signedValueWhenActive();
-        }
-        if (target === 0) {
-          target = rod.earthBeads[0].signedValueWhenActive();
-        }
-        rod.targetSum = target;
-        this.recalculateRod(rod, false);
-      });
-
-      this.selectedRodIndex = Math.floor(this.columns / 2);
-      this.selectedBeadIndex = 1;
-      this.syncSelectionFlags();
-
-      // Spawn Cracking Stone Counterweights in Level 2+
-      this.spawnCounterweight(Math.floor(rand() * this.columns));
-      if (level >= 3) {
-        this.spawnCounterweight((this.counterweights[0].rodIndex + 2) % this.columns);
-      }
-      this.spawnTimer = Math.max(4.5, 8.5 - level * 0.7);
+      this.verifySolvability();
     }
 
-    /**
-     * Level 1 Exact Introductory Setup:
-     * - 2-column Jade Abacus centered in the quiet outer Imperial Terrace Garden.
-     * - Column 0 (Left): Target = +2 (Slide top +2 Yang Earth bead up to the gold bar).
-     * - Column 1 (Right): Target = -2 (Slide top -2 Yin Earth bead up to the gold bar — which also
-     *   demonstrates forming a Stable Jade Bridge between +2 Yang and -2 Yin!).
-     * - Zero active cracking stone counterweights.
-     */
     loadIntroductoryLevel1() {
       this.configureLayout({
         columns: 2,
         width: 390,
         height: 455,
-        offsetY: 36
+        offsetY: 44
       });
 
-      // Column 0 (Left): Yang-focused column (+5 Heaven; +2, +1, -1, +2 Earth), Target = +2
+      // Col 0: Target +2 (Achievable via Earth[0] = +2)
       const leftRod = this.rods[0];
       leftRod.heavenBead.polarity = Polarity.YANG;
       leftRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
@@ -1710,10 +1691,10 @@
         eb.polarity = leftPolarities[idx];
         eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
       });
-      leftRod.targetSum = 2; // Solved by sliding top Earth bead (+2) up to the reckoning bar
+      leftRod.targetSum = 2;
       this.recalculateRod(leftRod, false);
 
-      // Column 1 (Right): Yin-focused column (-5 Heaven; -2, -1, +1, -2 Earth), Target = -2
+      // Col 1: Target -2 (Achievable via Earth[0] = -2; locks Stable Bridge with Col 0)
       const rightRod = this.rods[1];
       rightRod.heavenBead.polarity = Polarity.YIN;
       rightRod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
@@ -1722,16 +1703,78 @@
         eb.polarity = rightPolarities[idx];
         eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
       });
-      rightRod.targetSum = -2; // Solved by sliding top Earth bead (-2) up to the reckoning bar
+      rightRod.targetSum = -2;
       this.recalculateRod(rightRod, false);
 
       this.selectedRodIndex = 0;
-      this.selectedBeadIndex = 1; // Focus directly on the top Earth bead of Column 1
+      this.selectedBeadIndex = 1;
       this.syncSelectionFlags();
     }
 
+    loadSanctumLevel2() {
+      this.configureLayout({
+        columns: 4,
+        width: 560,
+        height: 455,
+        offsetY: 82
+      });
+
+      const columnSpecs = [
+        {
+          // Col 0: Heaven(+5) + Earth[0](+2) + Earth[1](-1) = +6
+          heavenPol: Polarity.YANG,
+          earthPols: [Polarity.YANG, Polarity.YIN, Polarity.YIN, Polarity.YANG],
+          targetSum: 6
+        },
+        {
+          // Col 1: Earth[0](-2) + Earth[1](+1) = -1 (Pairs with Col 0 Earth[0])
+          heavenPol: Polarity.YIN,
+          earthPols: [Polarity.YIN, Polarity.YANG, Polarity.YIN, Polarity.YANG],
+          targetSum: -1
+        },
+        {
+          // Col 2: Earth[0](+2) + Earth[1](+1) + Earth[2](-1) = +2
+          heavenPol: Polarity.YANG,
+          earthPols: [Polarity.YANG, Polarity.YANG, Polarity.YIN, Polarity.YIN],
+          targetSum: 2
+        },
+        {
+          // Col 3: Heaven(-5) + Earth[0](-2) + Earth[1](+1) = -6 (Pairs with Col 2 Earth[0])
+          heavenPol: Polarity.YIN,
+          earthPols: [Polarity.YIN, Polarity.YANG, Polarity.YANG, Polarity.YIN],
+          targetSum: -6
+        }
+      ];
+
+      this.rods.forEach((rod, cIdx) => {
+        const spec = columnSpecs[cIdx];
+        rod.impactFlash = 0;
+        rod.cushionedFlash = 0;
+        rod.balanceFlash = 0;
+
+        rod.heavenBead.polarity = spec.heavenPol;
+        rod.heavenBead.reset(this.getHeavenRestY(false), this.getHeavenRestY(true));
+
+        rod.earthBeads.forEach((eb, idx) => {
+          eb.polarity = spec.earthPols[idx];
+          eb.reset(this.getEarthRestY(idx, false), this.getEarthRestY(idx, true));
+        });
+
+        rod.targetSum = spec.targetSum;
+        this.recalculateRod(rod, false);
+      });
+
+      this.selectedRodIndex = 0;
+      this.selectedBeadIndex = 1;
+      this.syncSelectionFlags();
+
+      this.spawnCounterweight(1, 9.5);
+      this.spawnCounterweight(3, 13.5);
+      this.spawnTimer = 5.0;
+    }
+
     // -------------------------------------------------------------------------
-    // 1. 2D AABB Rod Bead Chain-Sliding Collision Solver
+    // 2D AABB Rod Bead Chain-Sliding Collision Solver
     // -------------------------------------------------------------------------
 
     solveRodBeadCollisions(rod) {
@@ -1807,7 +1850,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // 2. Circle-to-Box & AABB Collision Detection for Falling Stone Counterweights
+    // Circle-to-Box & AABB Collision Detection for Falling Stone Counterweights
     // -------------------------------------------------------------------------
 
     evaluateCounterweightCollisions(cw) {
@@ -1878,10 +1921,20 @@
         bridge.rightBead.vy += 95;
       }
 
+      if (window.JadeAudio) {
+        window.JadeAudio.playCounterweightThud(true);
+      }
+
       cw.shatterAt(contactX, contactY, true);
-      this.spawnShockwave(contactX, contactY, '#2ee59d', 95);
-      this.spawnImpactSparks(contactX, contactY, '#9effd6', 26, -1);
-      this.spawnFloatingNotice(rod.x, contactY - 24, 'BRIDGE DEFLECTED STONE!', '#2ee59d');
+      this.spawnShockwave(contactX, contactY, '#2ee59d', 100);
+      this.spawnImpactSparks(contactX, contactY, '#9effd6', 28, -1);
+      this.spawnFloatingPopup(
+        rod.x,
+        contactY - 26,
+        'BRIDGE SHIELDED',
+        '+75 RESONANCE',
+        '#9effd6'
+      );
 
       if (typeof this.onCounterweightImpact === 'function') {
         this.onCounterweightImpact({
@@ -1919,17 +1972,24 @@
         }
       }
 
+      if (window.JadeAudio) {
+        window.JadeAudio.playCounterweightThud(false);
+      }
+
       this.recalculateRod(rod, true);
       cw.shatterAt(contactX, contactY, false);
 
-      this.spawnShockwave(contactX, contactY, '#ff7b39', 105);
-      this.spawnImpactSparks(contactX, contactY, '#ffbe73', 30, 1);
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 110);
+      this.spawnImpactSparks(contactX, contactY, '#ffbe73', 32, 1);
 
-      const label =
-        knockedCount > 0
-          ? `IMPACT! ${knockedCount} BEAD${knockedCount > 1 ? 'S' : ''} KNOCKED`
-          : 'STONE IMPACT! STABILITY -12%';
-      this.spawnFloatingNotice(rod.x, contactY - 24, label, '#ff7b54');
+      const dmg = 12 + knockedCount * 4;
+      this.spawnFloatingPopup(
+        rod.x,
+        contactY - 26,
+        'COUNTERWEIGHT IMPACT',
+        `-${dmg}% STABILITY`,
+        '#ff7b54'
+      );
 
       if (typeof this.onCounterweightImpact === 'function') {
         this.onCounterweightImpact({
@@ -1949,10 +2009,20 @@
         }
       });
 
+      if (window.JadeAudio) {
+        window.JadeAudio.playCounterweightThud(false);
+      }
+
       cw.shatterAt(contactX, contactY, false);
-      this.spawnShockwave(contactX, contactY, '#ff7b39', 88);
-      this.spawnImpactSparks(contactX, contactY, '#ff995e', 22, -1);
-      this.spawnFloatingNotice(rod.x, contactY + 26, 'FRAME SHOCK! STABILITY -12%', '#ff7b54');
+      this.spawnShockwave(contactX, contactY, '#ff7b39', 92);
+      this.spawnImpactSparks(contactX, contactY, '#ff995e', 24, -1);
+      this.spawnFloatingPopup(
+        rod.x,
+        contactY + 28,
+        'COUNTERWEIGHT IMPACT',
+        '-12% STABILITY',
+        '#ff7b54'
+      );
 
       if (typeof this.onCounterweightImpact === 'function') {
         this.onCounterweightImpact({
@@ -1964,6 +2034,7 @@
     }
 
     spawnShockwave(x, y, color, maxRadius = 90) {
+      if (this.shockwaves.length > 16) this.shockwaves.shift();
       this.shockwaves.push({
         x,
         y,
@@ -1975,6 +2046,7 @@
 
     spawnImpactSparks(x, y, color, count = 24, dirBias = 0) {
       for (let i = 0; i < count; i++) {
+        if (this.impactSparks.length > 120) this.impactSparks.shift();
         const angle =
           dirBias < 0
             ? -Math.PI + Math.random() * Math.PI
@@ -1994,8 +2066,7 @@
       }
     }
 
-    spawnCounterweight(preferredRodIndex = null) {
-      // Level 1 features no active cracking stone counterweights
+    spawnCounterweight(preferredRodIndex = null, customDuration = null) {
       if (this.currentLevel === 1) return false;
 
       const occupied = new Set(
@@ -2013,11 +2084,14 @@
       }
 
       const rod = this.rods[rodIndex];
-      const baseDuration = Math.max(7.5, 12.0 - this.currentLevel * 0.75);
-      const crackDuration = baseDuration + (Math.random() - 0.5) * 2.0;
+      const baseDuration = Math.max(7.5, 11.5 - this.currentLevel * 0.75);
+      const crackDuration =
+        customDuration !== null
+          ? customDuration
+          : baseDuration + (Math.random() - 0.5) * 2.0;
 
       const cw = new StoneCounterweight({
-        id: `CW_${Date.now()}_${rodIndex}`,
+        id: `CW_${Date.now()}_${rodIndex}_${Math.random().toString(36).slice(2, 6)}`,
         rodIndex,
         rodX: rod.x,
         anchorY: this.y - 104,
@@ -2040,6 +2114,7 @@
     }
 
     spawnSnapRipple(x, y, polarity) {
+      if (this.snapRipples.length > 20) this.snapRipples.shift();
       this.snapRipples.push({
         x,
         y,
@@ -2048,18 +2123,23 @@
       });
     }
 
-    spawnFloatingNotice(x, y, text, color = '#9effd6') {
-      this.floatingNotices.push({
+    spawnFloatingPopup(x, y, title, subtext = '', color = '#9effd6') {
+      if (this.floatingPopups.length > 10) this.floatingPopups.shift();
+      this.floatingPopups.push({
         x,
         y,
-        text,
+        title,
+        subtext,
         color,
-        life: 1.0
+        life: 1.0,
+        age: 0
       });
     }
 
     recalculateRod(rod, triggerPulse = true) {
       const prevSum = rod.currentSum;
+      const wasMatched = rod.isMatched;
+
       let sum = 0;
       for (let i = 0; i < rod.beads.length; i++) {
         sum += rod.beads[i].signedValue;
@@ -2069,6 +2149,22 @@
 
       if (triggerPulse && prevSum !== sum) {
         rod.sumPulse = 1.0;
+      }
+
+      if (triggerPulse && !wasMatched && rod.isMatched) {
+        rod.balanceFlash = 1.0;
+        this.spawnShockwave(rod.x, this.beamY, '#2ee59d', 64);
+        this.spawnImpactSparks(rod.x, this.beamY, '#9effd6', 18, 0);
+        this.spawnFloatingPopup(
+          rod.x,
+          this.innerTop + 26,
+          'COLUMN BALANCED',
+          '+50 RESONANCE',
+          '#2ee59d'
+        );
+        if (typeof this.onColumnBalanced === 'function') {
+          this.onColumnBalanced(rod.index);
+        }
       }
     }
 
@@ -2117,13 +2213,26 @@
             const midY = (leftBead.targetY + rightBead.targetY) * 0.5;
             this.spawnSnapRipple(leftRod.x, leftBead.targetY, leftBead.polarity);
             this.spawnSnapRipple(rightRod.x, rightBead.targetY, rightBead.polarity);
-            this.spawnFloatingNotice(midX, midY - 22, 'JADE BRIDGE LOCKED +150', '#9effd6');
+            this.spawnShockwave(midX, midY, '#9effd6', 78);
+            this.spawnImpactSparks(midX, midY, '#ffe49e', 22, 0);
+            this.spawnFloatingPopup(
+              midX,
+              midY - 26,
+              'BRIDGE LOCKED',
+              '+150  •  SHIELD ACTIVE',
+              '#ffe49e'
+            );
           }
         }
       }
 
-      if (newlyFormedCount > 0 && typeof this.onBridgeFormed === 'function') {
-        this.onBridgeFormed(newlyFormedCount, this.bridges.length);
+      if (newlyFormedCount > 0) {
+        if (window.JadeAudio) {
+          window.JadeAudio.playBridgeChime(this.bridges.length);
+        }
+        if (typeof this.onBridgeFormed === 'function') {
+          this.onBridgeFormed(newlyFormedCount, this.bridges.length);
+        }
       }
 
       return newlyFormedCount;
@@ -2138,7 +2247,7 @@
         if (hb.isLockedInBridge) {
           hb.resistFlash = 1.0;
           hb.disruptionShake = 0.55;
-          this.spawnFloatingNotice(rod.x, hb.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+          this.spawnFloatingPopup(rod.x, hb.y - 22, 'LOCKED IN BRIDGE', '', '#e3c778');
           return false;
         }
         const nextState = !hb.active;
@@ -2156,7 +2265,7 @@
       if (eb.isLockedInBridge) {
         eb.resistFlash = 1.0;
         eb.disruptionShake = 0.55;
-        this.spawnFloatingNotice(rod.x, eb.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+        this.spawnFloatingPopup(rod.x, eb.y - 22, 'LOCKED IN BRIDGE', '', '#e3c778');
         return false;
       }
 
@@ -2174,7 +2283,7 @@
         if (lockedBelow) {
           eb.resistFlash = 1.0;
           eb.disruptionShake = 0.55;
-          this.spawnFloatingNotice(rod.x, eb.y - 22, 'SUPPORTING BRIDGE', '#e3c778');
+          this.spawnFloatingPopup(rod.x, eb.y - 22, 'SUPPORTING BRIDGE', '', '#e3c778');
           return false;
         }
         for (let k = earthIdx; k < rod.earthBeads.length; k++) {
@@ -2220,7 +2329,7 @@
             if (bead.isLockedInBridge) {
               bead.resistFlash = 1.0;
               bead.disruptionShake = 0.55;
-              this.spawnFloatingNotice(rod.x, bead.y - 22, 'LOCKED IN BRIDGE', '#e3c778');
+              this.spawnFloatingPopup(rod.x, bead.y - 22, 'LOCKED IN BRIDGE', '', '#e3c778');
               return false;
             }
 
@@ -2231,7 +2340,7 @@
               if (lockedBelow) {
                 bead.resistFlash = 1.0;
                 bead.disruptionShake = 0.55;
-                this.spawnFloatingNotice(rod.x, bead.y - 22, 'SUPPORTING BRIDGE', '#e3c778');
+                this.spawnFloatingPopup(rod.x, bead.y - 22, 'SUPPORTING BRIDGE', '', '#e3c778');
                 return false;
               }
             }
@@ -2246,6 +2355,7 @@
               bead,
               startPointerY: py,
               startBeadY: bead.y,
+              lastTickY: 0,
               restY: bead.restY,
               activeY: bead.activeY,
               initialActive: bead.active,
@@ -2265,6 +2375,11 @@
         const ds = this.dragState;
         const deltaY = py - ds.startPointerY;
         ds.movedDistance = Math.max(ds.movedDistance, Math.abs(deltaY));
+
+        if (window.JadeAudio && Math.abs(deltaY - ds.lastTickY) >= 14) {
+          ds.lastTickY = deltaY;
+          window.JadeAudio.playBeadSlideTick();
+        }
 
         const clampedY = Math.max(ds.minY, Math.min(ds.maxY, ds.startBeadY + deltaY));
         ds.bead.y = clampedY;
@@ -2387,6 +2502,9 @@
         if (rod.sumPulse > 0) {
           rod.sumPulse = Math.max(0, rod.sumPulse - dt * 3.5);
         }
+        if (rod.balanceFlash > 0) {
+          rod.balanceFlash = Math.max(0, rod.balanceFlash - dt * 2.0);
+        }
         if (rod.impactFlash > 0) {
           rod.impactFlash = Math.max(0, rod.impactFlash - dt * 2.2);
         }
@@ -2434,18 +2552,21 @@
         }
       }
 
-      for (let i = this.floatingNotices.length - 1; i >= 0; i--) {
-        const n = this.floatingNotices[i];
-        n.y -= 26 * dt;
-        n.life -= dt * 0.85;
-        if (n.life <= 0) {
-          this.floatingNotices.splice(i, 1);
+      for (let i = this.floatingPopups.length - 1; i >= 0; i--) {
+        const pop = this.floatingPopups[i];
+        pop.age += dt;
+        pop.y -= 28 * dt;
+        pop.life -= dt * 0.78;
+        if (pop.life <= 0) {
+          this.floatingPopups.splice(i, 1);
         }
       }
 
-      // Level 1 has zero cracking stone counterweights; Levels 2+ spawn them dynamically
       if (!isLockedOut && this.currentLevel > 1) {
-        const maxConcurrent = Math.min(3, 1 + Math.floor(this.currentLevel / 2));
+        const maxConcurrent = Math.min(
+          3,
+          this.currentLevel === 2 ? 2 : 1 + Math.floor(this.currentLevel / 2)
+        );
         const activeCws = this.counterweights.filter(
           (cw) => cw.state === 'CRACKING' || cw.state === 'WARNING' || cw.state === 'FALLING'
         );
@@ -2454,7 +2575,8 @@
           this.spawnTimer -= dt;
           if (this.spawnTimer <= 0) {
             this.spawnCounterweight();
-            this.spawnTimer = Math.max(4.0, 8.0 - this.currentLevel * 0.65);
+            this.spawnTimer =
+              this.currentLevel === 2 ? 5.2 : Math.max(4.0, 8.0 - this.currentLevel * 0.65);
           }
         }
       }
@@ -2466,6 +2588,7 @@
           this.evaluateCounterweightCollisions(cw);
         }
         if (cw.isDone) {
+          cw.clearParticles();
           this.counterweights.splice(i, 1);
         }
       }
@@ -2474,7 +2597,6 @@
     render(ctx, horrorLevel = 0, runeFlickerAlpha = 1.0) {
       ctx.save();
 
-      // 1. Drop Shadow
       ctx.save();
       ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       ctx.shadowBlur = 32;
@@ -2484,7 +2606,6 @@
       ctx.fill();
       ctx.restore();
 
-      // 2. Recessed Obsidian Tablet Chamber Background
       const recessGrad = ctx.createLinearGradient(0, this.innerTop, 0, this.innerBottom);
       recessGrad.addColorStop(0.0, '#070d0b');
       recessGrad.addColorStop(0.5, '#0c1612');
@@ -2498,64 +2619,33 @@
       );
 
       this.renderBackplateEtchings(ctx, horrorLevel, runeFlickerAlpha);
-
-      // 3. Per-Column Resonance Aura & Vertical Rods
       this.renderRodsAndColumnAuras(ctx);
-
-      // 4. Discrete Slot Magnetic Snap Guides during Drag
       this.renderDragSnapGuides(ctx);
-
-      // 5. Tactile Slot-Snap Ripples
       this.renderSnapRipples(ctx);
-
-      // 6. Carved Nephrite Jade Outer Frame
       this.renderCarvedJadeFrame(ctx, horrorLevel, runeFlickerAlpha);
-
-      // 7. Top Target Sum Display Tablet
       this.renderTargetSumHeader(ctx, horrorLevel, runeFlickerAlpha);
-
-      // 8. Bottom Real-Time Current Column Sum Display
       this.renderCurrentSumFooter(ctx);
-
-      // 9. Central Horizontal Reckoning Bar
       this.renderReckoningBar(ctx);
-
-      // 10. Stable Jade Bridges
       this.renderStableBridges(ctx);
-
-      // 11. Interactive Yin/Yang Bead Entities
       this.renderAllBeads(ctx, horrorLevel);
 
-      // 12. Level 1 Non-Intrusive On-Canvas Diegetic Hints
       if (this.currentLevel === 1) {
         this.renderLevel1DiegeticHints(ctx);
       }
 
-      // 13. Overhead Cracking Stone Counterweights (Levels 2+)
       this.renderCounterweights(ctx);
-
-      // 14. Collision Shockwave Rings & Impact Sparks
       this.renderShockwavesAndSparks(ctx);
-
-      // 15. Floating Notices
-      this.renderFloatingNotices(ctx);
+      this.renderFloatingPopups(ctx);
 
       ctx.restore();
     }
 
-    /**
-     * Renders non-intrusive, etched jade diegetic hints on Level 1:
-     * - Glowing upward arrows beside unmatched Earth beads showing how to slide them to the bar
-     * - Callout sigils pointing to the Target Sum header and Current Column Sum footer
-     * - Subtle Opposite-Polarity Bridge hint once one column is aligned
-     */
     renderLevel1DiegeticHints(ctx) {
       const pulse = 0.55 + 0.45 * Math.sin(this.pulsePhase * 1.4);
       const bob = Math.sin(this.pulsePhase * 2.0) * 4;
 
       ctx.save();
 
-      // 1. Etched Diegetic Callout on Left Margin: Target Sum & Reckoning Beam
       const leftMarginX = this.x - 18;
       const headerMidY = this.y + this.frameThickness + this.headerHeight * 0.45;
       const footerMidY = this.innerBottom + this.footerHeight * 0.55;
@@ -2563,16 +2653,13 @@
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
 
-      // Target Sum Hint Arrow
       ctx.font = '700 11px monospace';
       ctx.fillStyle = `rgba(227, 199, 114, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
       ctx.fillText('TARGET SUM ▸', leftMarginX, headerMidY);
 
-      // Current Sum Hint Arrow
       ctx.fillStyle = `rgba(46, 229, 157, ${(0.75 + 0.25 * pulse).toFixed(3)})`;
       ctx.fillText('COLUMN SUM ▸', leftMarginX, footerMidY);
 
-      // 2. Right Margin Diegetic Hint: Polarity & Bridge Rule
       const rightMarginX = this.x + this.width + 18;
       ctx.textAlign = 'left';
       ctx.font = '600 11px monospace';
@@ -2581,11 +2668,10 @@
       ctx.fillStyle = 'rgba(138, 166, 155, 0.85)';
       ctx.fillText('  DRAG / CLICK  OR  [WASD + SPACE]', rightMarginX, this.beamY + 10);
 
-      // 3. Glowing Animated Slide-Up Arrows next to the target Earth beads on unmatched rods
       this.rods.forEach((rod, cIdx) => {
         if (rod.isMatched) return;
 
-        const targetBead = rod.earthBeads[0]; // Topmost Earth bead (+2 on left, -2 on right)
+        const targetBead = rod.earthBeads[0];
         const arrowX = cIdx === 0 ? rod.x - this.beadRx - 16 : rod.x + this.beadRx + 16;
         const startY = targetBead.y - 4 + bob;
         const endY = this.beamY + this.beamThickness * 0.5 + 16 + bob;
@@ -2598,13 +2684,11 @@
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
 
-        // Dotted Trajectory Line toward Reckoning Bar
         ctx.beginPath();
         ctx.moveTo(arrowX, startY);
         ctx.lineTo(arrowX, endY);
         ctx.stroke();
 
-        // Crisp Upward Chevron Arrowhead
         ctx.setLineDash([]);
         ctx.beginPath();
         ctx.moveTo(arrowX, endY - 7);
@@ -2615,7 +2699,6 @@
         ctx.restore();
       });
 
-      // 4. Contextual Bottom Diegetic Prompt beneath the Abacus
       const matchedCount = this.rods.filter((r) => r.isMatched).length;
       ctx.textAlign = 'center';
       ctx.font = '600 12px monospace';
@@ -2627,7 +2710,7 @@
         matchedCount === 0
           ? 'SLIDE THE +2 AND -2 BEADS UP TO THE CENTER BEAM TO MATCH BOTH TARGET SUMS'
           : 'ONE NODE ALIGNED — SLIDE THE REMAINING BEAD TO FORM A STABLE JADE BRIDGE';
-      ctx.fillText(promptText, LOGICAL_WIDTH / 2, this.y + this.height + 26);
+      ctx.fillText(promptText, LOGICAL_WIDTH / 2, this.y + this.height + 24);
 
       ctx.restore();
     }
@@ -2791,21 +2874,51 @@
       ctx.restore();
     }
 
-    renderFloatingNotices(ctx) {
-      if (this.floatingNotices.length === 0) return;
+    renderFloatingPopups(ctx) {
+      if (this.floatingPopups.length === 0) return;
 
       ctx.save();
-      ctx.font = '700 12px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      for (let i = 0; i < this.floatingNotices.length; i++) {
-        const n = this.floatingNotices[i];
-        ctx.globalAlpha = Math.max(0, Math.min(1, n.life * 1.4));
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-        ctx.shadowBlur = 6;
-        ctx.fillStyle = n.color;
-        ctx.fillText(n.text, n.x, n.y);
+      for (let i = 0; i < this.floatingPopups.length; i++) {
+        const pop = this.floatingPopups[i];
+        const alpha = Math.max(0, Math.min(1, pop.life * 1.35));
+        const popScale =
+          pop.age < 0.14
+            ? 0.72 + (pop.age / 0.14) * 0.36
+            : 1.08 - Math.min(0.08, (pop.age - 0.14) * 0.4);
+
+        ctx.save();
+        ctx.translate(pop.x, pop.y);
+        ctx.scale(popScale, popScale);
+        ctx.globalAlpha = alpha;
+
+        ctx.font = '700 11px monospace';
+        const titleW = ctx.measureText(pop.title).width;
+        const subW = pop.subtext ? ctx.measureText(pop.subtext).width : 0;
+        const boxW = Math.max(titleW, subW) + 18;
+        const boxH = pop.subtext ? 32 : 20;
+
+        ctx.fillStyle = 'rgba(6, 12, 10, 0.88)';
+        ctx.strokeStyle = pop.color;
+        ctx.lineWidth = 1.2;
+        this.roundRectPath(ctx, -boxW / 2, -boxH / 2, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pop.color;
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+        ctx.shadowBlur = 4;
+        ctx.fillText(pop.title, 0, pop.subtext ? -6 : 0.5);
+
+        if (pop.subtext) {
+          ctx.font = '600 9.5px monospace';
+          ctx.fillStyle = '#e2ece8';
+          ctx.fillText(pop.subtext, 0, 7.5);
+        }
+
+        ctx.restore();
       }
 
       ctx.restore();
@@ -2868,17 +2981,17 @@
 
         if (rod.matchGlow > 0.01) {
           const auraGrad = ctx.createLinearGradient(
-            rod.x - 32,
+            rod.x - 34,
             this.innerTop,
-            rod.x + 32,
+            rod.x + 34,
             this.innerTop
           );
-          const alpha = (0.22 * rod.matchGlow).toFixed(3);
+          const alpha = (0.28 * rod.matchGlow + rod.balanceFlash * 0.25).toFixed(3);
           auraGrad.addColorStop(0, 'rgba(46, 229, 157, 0)');
           auraGrad.addColorStop(0.5, `rgba(46, 229, 157, ${alpha})`);
           auraGrad.addColorStop(1, 'rgba(46, 229, 157, 0)');
           ctx.fillStyle = auraGrad;
-          ctx.fillRect(rod.x - 32, this.innerTop, 64, deckHeight);
+          ctx.fillRect(rod.x - 34, this.innerTop, 68, deckHeight);
         }
 
         if (rod.impactFlash > 0.01) {
@@ -2906,7 +3019,7 @@
         ctx.fillStyle = rodGrad;
         ctx.fillRect(rod.x - rodWidth / 2, this.innerTop, rodWidth, deckHeight);
 
-        ctx.fillStyle = isSelectedCol ? '#d9b86c' : '#8c7238';
+        ctx.fillStyle = rod.isMatched ? '#2ee59d' : isSelectedCol ? '#d9b86c' : '#8c7238';
         ctx.fillRect(rod.x - 6, this.innerTop, 12, 4);
         ctx.fillRect(rod.x - 6, this.innerBottom - 4, 12, 4);
       });
@@ -3086,7 +3199,7 @@
       const footerCaption =
         this.currentLevel === 1
           ? '❖  OUTER TERRACE  •  G0744  ❖'
-          : `❖  PAIR ADJACENT 陰+陽 TO CUSHION COUNTERWEIGHTS (${this.bridges.length} BRIDGES)  ❖`;
+          : `❖  INNER SANCTUM  •  BRIDGES SHIELD (${this.bridges.length} LOCKED)  ❖`;
       ctx.fillText(footerCaption, this.x + this.width / 2, bottomMidY);
 
       ctx.restore();
@@ -3150,18 +3263,26 @@
       ctx.fillStyle = trimGrad;
       ctx.fillRect(this.innerLeft, this.innerTop - 4, this.innerRight - this.innerLeft, 4);
 
-      const slotW = 62;
-      const slotH = 38;
+      const slotW = 64;
+      const slotH = 42;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
-        const sy = headerTop + 4;
+        const sy = headerTop + 3;
         const matched = rod.isMatched;
         const isSelectedCol = cIdx === this.selectedRodIndex;
         const isNegTarget = rod.targetSum < 0;
         const absTarget = Math.min(9, Math.abs(rod.targetSum));
 
-        ctx.fillStyle = matched ? 'rgba(22, 68, 49, 0.94)' : 'rgba(13, 23, 19, 0.96)';
+        if (matched) {
+          const emeraldGrad = ctx.createLinearGradient(sx, sy, sx, sy + slotH);
+          emeraldGrad.addColorStop(0.0, '#104f36');
+          emeraldGrad.addColorStop(1.0, '#1b7a54');
+          ctx.fillStyle = emeraldGrad;
+        } else {
+          ctx.fillStyle = 'rgba(13, 23, 19, 0.96)';
+        }
+
         this.roundRectPath(ctx, sx, sy, slotW, slotH, 5);
         ctx.fill();
 
@@ -3172,14 +3293,14 @@
             : isNegTarget
               ? 'rgba(46, 229, 200, 0.5)'
               : 'rgba(245, 128, 72, 0.5)';
-        ctx.lineWidth = matched || isSelectedCol ? 1.8 : 1;
+        ctx.lineWidth = matched || isSelectedCol ? 2.0 : 1;
         ctx.stroke();
 
         if (matched) {
           ctx.save();
-          ctx.shadowColor = 'rgba(46, 229, 157, 0.75)';
-          ctx.shadowBlur = 10;
-          ctx.strokeStyle = '#7affc9';
+          ctx.shadowColor = 'rgba(46, 229, 157, 0.9)';
+          ctx.shadowBlur = 12;
+          ctx.strokeStyle = '#9effd6';
           ctx.stroke();
           ctx.restore();
         }
@@ -3192,14 +3313,14 @@
         ctx.font = '700 18px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = matched ? '#a6ffd9' : isNegTarget ? '#4df0dc' : '#ff995e';
+        ctx.fillStyle = matched ? '#c4ffe6' : isNegTarget ? '#4df0dc' : '#ff995e';
         ctx.shadowColor = matched
-          ? 'rgba(46, 229, 157, 0.9)'
+          ? 'rgba(46, 229, 157, 0.95)'
           : isNegTarget
             ? 'rgba(46, 229, 200, 0.5)'
             : 'rgba(255, 118, 64, 0.5)';
         ctx.shadowBlur = matched ? 10 : 5;
-        ctx.fillText(numeral, rod.x - 13, sy + slotH * 0.5 + 1);
+        ctx.fillText(numeral, rod.x - 14, sy + slotH * 0.5 + 1);
         ctx.restore();
 
         const signedStr = rod.targetSum > 0 ? `+${rod.targetSum}` : `${rod.targetSum}`;
@@ -3229,30 +3350,37 @@
       ctx.fillStyle = trimGrad;
       ctx.fillRect(this.innerLeft, footerTop, this.innerRight - this.innerLeft, 3);
 
-      const slotW = 62;
-      const slotH = 30;
+      const slotW = 64;
+      const slotH = 34;
 
       this.rods.forEach((rod, cIdx) => {
         const sx = rod.x - slotW / 2;
-        const sy = footerTop + 7;
+        const sy = footerTop + 6;
         const matched = rod.isMatched;
         const isSelectedCol = cIdx === this.selectedRodIndex;
         const sum = rod.currentSum;
 
-        const scale = 1 + rod.sumPulse * 0.14;
+        const scale = 1 + rod.sumPulse * 0.14 + rod.balanceFlash * 0.1;
 
         ctx.save();
         ctx.translate(rod.x, sy + slotH / 2);
         ctx.scale(scale, scale);
         ctx.translate(-rod.x, -(sy + slotH / 2));
 
-        ctx.fillStyle = matched
-          ? 'rgba(20, 66, 48, 0.95)'
-          : sum < 0
-            ? 'rgba(10, 32, 32, 0.95)'
-            : sum > 0
-              ? 'rgba(36, 16, 14, 0.95)'
-              : 'rgba(12, 20, 17, 0.95)';
+        if (matched) {
+          const emeraldGrad = ctx.createLinearGradient(sx, sy, sx, sy + slotH);
+          emeraldGrad.addColorStop(0.0, '#135c3f');
+          emeraldGrad.addColorStop(1.0, '#229668');
+          ctx.fillStyle = emeraldGrad;
+        } else {
+          ctx.fillStyle =
+            sum < 0
+              ? 'rgba(10, 32, 32, 0.95)'
+              : sum > 0
+                ? 'rgba(36, 16, 14, 0.95)'
+                : 'rgba(12, 20, 17, 0.95)';
+        }
+
         this.roundRectPath(ctx, sx, sy, slotW, slotH, 5);
         ctx.fill();
 
@@ -3265,17 +3393,28 @@
               : sum > 0
                 ? 'rgba(255, 118, 64, 0.45)'
                 : 'rgba(118, 145, 134, 0.25)';
-        ctx.lineWidth = matched || isSelectedCol ? 1.8 : 1;
+        ctx.lineWidth = matched || isSelectedCol ? 2.0 : 1;
         ctx.stroke();
 
+        if (matched) {
+          ctx.save();
+          ctx.shadowColor = 'rgba(46, 229, 157, 0.95)';
+          ctx.shadowBlur = 12;
+          ctx.strokeStyle = '#9effd6';
+          ctx.stroke();
+          ctx.restore();
+        }
+
         const formattedSum = sum > 0 ? `+${sum}` : `${sum}`;
-        ctx.font = '700 15px monospace';
+        const displayLabel = matched ? `${formattedSum} ✓` : formattedSum;
+
+        ctx.font = '700 14px monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         if (matched) {
-          ctx.fillStyle = '#9effd6';
-          ctx.shadowColor = 'rgba(46, 229, 157, 0.9)';
+          ctx.fillStyle = '#ffffff';
+          ctx.shadowColor = 'rgba(46, 229, 157, 0.95)';
           ctx.shadowBlur = 8;
         } else if (sum < 0) {
           ctx.fillStyle = '#4df0dc';
@@ -3285,7 +3424,7 @@
           ctx.fillStyle = '#769186';
         }
 
-        ctx.fillText(formattedSum, rod.x, sy + slotH * 0.5 + 1);
+        ctx.fillText(displayLabel, rod.x, sy + slotH * 0.5 + 1);
         ctx.restore();
       });
 
@@ -3366,30 +3505,31 @@
       this.canvas = document.getElementById(canvasId);
       this.ctx = this.canvas.getContext('2d', { alpha: false });
 
-      // State Management
       this.currentState = GameState.MENU;
       this.previousState = null;
 
-      // Timing Accumulators
       this.lastTimestamp = 0;
       this.accumulator = 0;
       this.elapsedTime = 0;
       this.rafId = null;
 
-      // Core Game Session Telemetry
+      // Core Game Session Telemetry (Stage I: Outer Terrace -> Stage II: Inner Sanctum)
       this.session = {
         level: 1,
-        maxLevels: 5,
+        maxLevels: 2,
         score: 0,
-        integrity: 100
+        integrity: 100,
+        failureReason:
+          'THE IMPERIAL SCROLL ROLLED SHUT BEFORE ALL NODES MATCHED THEIR TARGET SUMS.'
       };
 
-      this.screenShake = 0;
+      this.cameraShake = new CameraShake();
+      this.sanctumTransitionAlpha = 0;
 
       // Ledger Lock Countdown & Psychological Horror Escalation System
       this.ledger = new LedgerLockSystem();
       this.ledger.onSlamImpact = () => {
-        this.screenShake = 1.65;
+        this.cameraShake.addTrauma(1.45);
         this.session.integrity = 0;
         this.updateHUD();
       };
@@ -3397,37 +3537,43 @@
         this.setState(GameState.GAME_OVER);
       };
 
-      // Core Jade-Tablet Abacus Instance (starts with Level 1 2-column configuration)
       this.abacus = new JadeAbacus({ columns: 2, width: 390, height: 455 });
 
-      // Wire Strategic Bridge & Cracking Stone Counterweight Callbacks
       this.abacus.onBridgeFormed = (newCount) => {
         this.session.score += 150 * newCount;
         this.session.integrity = Math.min(100, this.session.integrity + 5 * newCount);
+        this.cameraShake.addTrauma(0.22);
+        this.updateHUD();
+      };
+
+      this.abacus.onColumnBalanced = () => {
+        this.session.score += 50;
         this.updateHUD();
       };
 
       this.abacus.onCounterweightImpact = ({ cushioned, knockedCount }) => {
         if (cushioned) {
-          this.screenShake = 0.55;
+          this.cameraShake.addTrauma(0.45);
           this.session.score += 75;
           this.updateHUD();
           return;
         }
 
-        this.screenShake = 1.35;
+        this.cameraShake.addTrauma(1.15);
         const damage = 12 + knockedCount * 4;
         this.session.integrity = Math.max(0, this.session.integrity - damage);
         this.updateHUD();
 
         if (this.session.integrity <= 0 && !this.ledger.isSlamming) {
+          this.session.failureReason =
+            'UNCUSHIONED STONE COUNTERWEIGHTS SHATTERED ABACUS STABILITY — FORGE POLARITY BRIDGES TO SHIELD RODS.';
           this.ledger.beginStoneSlam();
         }
       };
 
-      // Atmospheric & Environment State
       this.ambientPulse = 0;
-      this.offscreenBg = null;
+      this.offscreenOuterGarden = null;
+      this.offscreenInnerSanctum = null;
       this.fogLayers = [];
       this.particles = [];
       this.lanterns = [
@@ -3435,12 +3581,24 @@
         { x: 1175, y: 405, phase: 2.3 }
       ];
 
-      // Cache UI Elements
       this.ui = {
         hud: document.getElementById('hud'),
         hudLevel: document.getElementById('hud-level'),
         hudScore: document.getElementById('hud-score'),
         hudIntegrity: document.getElementById('hud-integrity'),
+        hudBridges: document.getElementById('hud-bridges'),
+        hudLedgerBox: document.getElementById('hud-ledger-seal'),
+        hudLedgerTime: document.getElementById('hud-ledger-time'),
+        hudLedgerFill: document.getElementById('hud-ledger-fill'),
+        hudLedgerClasp: document.getElementById('hud-ledger-clasp'),
+        levelSummary: document.getElementById('level-summary'),
+        statLevelTime: document.getElementById('stat-level-time'),
+        statLevelBridges: document.getElementById('stat-level-bridges'),
+        statLevelScore: document.getElementById('stat-level-score'),
+        statVictoryTime: document.getElementById('stat-victory-time'),
+        statVictoryBridges: document.getElementById('stat-victory-bridges'),
+        statVictoryScore: document.getElementById('stat-victory-score'),
+        gameoverReason: document.getElementById('gameover-reason'),
         overlays: {
           [GameState.MENU]: document.getElementById('overlay-menu'),
           [GameState.LEVEL_COMPLETE]: document.getElementById('overlay-level-complete'),
@@ -3449,20 +3607,46 @@
         }
       };
 
+      // Stored bound event listeners for clean teardown
+      this.boundHandlers = {
+        resize: () => this.configureCanvasScaling(),
+        pointerDown: (e) => this.onPointerDown(e),
+        pointerMove: (e) => this.onPointerMove(e),
+        pointerUp: (e) => this.onPointerUp(e),
+        keyDown: (e) => this.onKeyDown(e)
+      };
+
       this.init();
     }
 
     init() {
       this.configureCanvasScaling();
-      window.addEventListener('resize', () => this.configureCanvasScaling());
-
-      this.bakeStaticEnvironment();
+      this.bakeStaticEnvironments();
       this.initAtmosphere();
-
       this.bindUIEvents();
       this.bindInputEvents();
       this.setState(GameState.MENU);
       this.startLoop();
+    }
+
+    /**
+     * Cleanly cancels the RAF loop, detaches listeners, and releases transient memory.
+     */
+    destroy() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      window.removeEventListener('resize', this.boundHandlers.resize);
+      window.removeEventListener('keydown', this.boundHandlers.keyDown);
+      this.canvas.removeEventListener('pointerdown', this.boundHandlers.pointerDown);
+      this.canvas.removeEventListener('pointermove', this.boundHandlers.pointerMove);
+      this.canvas.removeEventListener('pointerup', this.boundHandlers.pointerUp);
+      this.canvas.removeEventListener('pointercancel', this.boundHandlers.pointerUp);
+
+      this.abacus.clearTransientState();
+      this.fogLayers.length = 0;
+      this.particles.length = 0;
     }
 
     configureCanvasScaling() {
@@ -3482,11 +3666,16 @@
       };
     }
 
-    bakeStaticEnvironment() {
-      this.offscreenBg = document.createElement('canvas');
-      this.offscreenBg.width = LOGICAL_WIDTH;
-      this.offscreenBg.height = LOGICAL_HEIGHT;
-      const bctx = this.offscreenBg.getContext('2d', { alpha: false });
+    bakeStaticEnvironments() {
+      this.offscreenOuterGarden = this.createOuterGardenBackdrop();
+      this.offscreenInnerSanctum = this.createInnerSanctumBackdrop();
+    }
+
+    createOuterGardenBackdrop() {
+      const canvas = document.createElement('canvas');
+      canvas.width = LOGICAL_WIDTH;
+      canvas.height = LOGICAL_HEIGHT;
+      const bctx = canvas.getContext('2d', { alpha: false });
       const rand = createSeededRandom(7442026);
 
       const skyGrad = bctx.createLinearGradient(0, 0, 0, 500);
@@ -3552,6 +3741,109 @@
       this.lanterns.forEach((lantern) => {
         this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
       });
+
+      return canvas;
+    }
+
+    createInnerSanctumBackdrop() {
+      const canvas = document.createElement('canvas');
+      canvas.width = LOGICAL_WIDTH;
+      canvas.height = LOGICAL_HEIGHT;
+      const bctx = canvas.getContext('2d', { alpha: false });
+      const rand = createSeededRandom(20260744);
+
+      const vaultGrad = bctx.createLinearGradient(0, 0, 0, 520);
+      vaultGrad.addColorStop(0.0, '#040706');
+      vaultGrad.addColorStop(0.5, '#0a1411');
+      vaultGrad.addColorStop(1.0, '#10211b');
+      bctx.fillStyle = vaultGrad;
+      bctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const cx = LOGICAL_WIDTH / 2;
+      const cy = 260;
+      bctx.save();
+      bctx.strokeStyle = 'rgba(46, 229, 157, 0.09)';
+      bctx.lineWidth = 2;
+      [150, 210, 275, 340].forEach((r) => {
+        bctx.beginPath();
+        bctx.arc(cx, cy, r, 0, Math.PI * 2);
+        bctx.stroke();
+      });
+
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        bctx.beginPath();
+        bctx.moveTo(cx + Math.cos(ang) * 150, cy + Math.sin(ang) * 150);
+        bctx.lineTo(cx + Math.cos(ang) * 340, cy + Math.sin(ang) * 340);
+        bctx.stroke();
+      }
+      bctx.restore();
+
+      bctx.fillStyle = '#070c0a';
+      bctx.strokeStyle = 'rgba(200, 169, 98, 0.28)';
+      bctx.lineWidth = 2;
+
+      bctx.fillRect(210, 92, 860, 22);
+      bctx.strokeRect(210, 92, 860, 22);
+      bctx.fillRect(245, 138, 790, 14);
+      bctx.strokeRect(245, 138, 790, 14);
+
+      bctx.beginPath();
+      bctx.moveTo(185, 84);
+      bctx.quadraticCurveTo(215, 96, 240, 92);
+      bctx.lineTo(240, 108);
+      bctx.lineTo(195, 102);
+      bctx.closePath();
+      bctx.fill();
+
+      bctx.beginPath();
+      bctx.moveTo(1095, 84);
+      bctx.quadraticCurveTo(1065, 96, 1040, 92);
+      bctx.lineTo(1040, 108);
+      bctx.lineTo(1085, 102);
+      bctx.closePath();
+      bctx.fill();
+
+      const pillarXs = [64, 268, 1012, 1216];
+      pillarXs.forEach((px, idx) => {
+        const pw = idx === 0 || idx === 3 ? 54 : 38;
+        const pGrad = bctx.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
+        pGrad.addColorStop(0.0, '#050908');
+        pGrad.addColorStop(0.35, '#13241e');
+        pGrad.addColorStop(0.65, '#1b332b');
+        pGrad.addColorStop(1.0, '#050807');
+
+        bctx.fillStyle = pGrad;
+        bctx.fillRect(px - pw / 2, 0, pw, 495);
+
+        bctx.fillStyle = '#78602c';
+        bctx.fillRect(px - pw / 2 - 4, 136, pw + 8, 8);
+        bctx.fillRect(px - pw / 2 - 6, 475, pw + 12, 16);
+
+        bctx.strokeStyle = 'rgba(46, 229, 157, 0.18)';
+        bctx.lineWidth = 1.2;
+        bctx.beginPath();
+        bctx.moveTo(px, 155);
+        bctx.lineTo(px, 465);
+        bctx.stroke();
+      });
+
+      const horizonY = 485;
+      const floorGrad = bctx.createLinearGradient(0, horizonY, 0, LOGICAL_HEIGHT);
+      floorGrad.addColorStop(0, '#09110e');
+      floorGrad.addColorStop(0.45, '#0f1b17');
+      floorGrad.addColorStop(1, '#060a08');
+      bctx.fillStyle = floorGrad;
+      bctx.fillRect(0, horizonY, LOGICAL_WIDTH, LOGICAL_HEIGHT - horizonY);
+
+      this.drawTerraceTiles(bctx, horizonY, LOGICAL_HEIGHT, rand);
+      this.drawStoneBalustrade(bctx, horizonY);
+
+      this.lanterns.forEach((lantern) => {
+        this.drawStoneLanternStructure(bctx, lantern.x, lantern.y);
+      });
+
+      return canvas;
     }
 
     drawMountainRange(ctx, baseY, amplitude, color, phaseOffset) {
@@ -3785,13 +4077,14 @@
     }
 
     initAtmosphere() {
-      this.fogLayers = [
+      this.fogLayers.length = 0;
+      this.fogLayers.push(
         { x: 0, y: 390, width: 1280, height: 115, speed: 14, alpha: 0.16 },
         { x: -420, y: 445, width: 1480, height: 130, speed: 24, alpha: 0.13 },
         { x: 200, y: 530, width: 1360, height: 165, speed: -18, alpha: 0.11 }
-      ];
+      );
 
-      this.particles = [];
+      this.particles.length = 0;
       const totalParticles = 54;
       for (let i = 0; i < totalParticles; i++) {
         const isFirefly = i < 34;
@@ -3809,36 +4102,73 @@
     }
 
     getChamberDuration(level) {
-      // Level 1 provides a generous 75s introductory Ledger Seal timer
       if (level === 1) return 75.0;
+      if (level === 2) return 68.0;
       return Math.max(48, 72 - level * 4);
+    }
+
+    /**
+     * Instant 1-Frame Reset:
+     * Cleanly resets all session variables, camera shake, ledger countdown,
+     * abacus rods, beads, bridges, and counterweights within a single frame.
+     */
+    instantRestart(targetLevel = 1) {
+      this.session.level = targetLevel;
+      this.session.score = targetLevel === 1 ? 0 : this.session.score;
+      this.session.integrity = 100;
+      this.session.failureReason =
+        'THE IMPERIAL SCROLL ROLLED SHUT BEFORE ALL NODES MATCHED THEIR TARGET SUMS.';
+
+      this.accumulator = 0;
+      this.cameraShake.reset();
+      this.sanctumTransitionAlpha = 0.65;
+      this.ledger.reset(this.getChamberDuration(targetLevel));
+      this.abacus.loadChamberCipher(targetLevel);
+
+      this.updateHUD();
+      this.setState(GameState.PLAYING);
+    }
+
+    enterLevel(level) {
+      this.session.level = level;
+      this.session.integrity = 100;
+      this.session.failureReason =
+        'THE IMPERIAL SCROLL ROLLED SHUT BEFORE ALL NODES MATCHED THEIR TARGET SUMS.';
+
+      this.accumulator = 0;
+      this.cameraShake.reset();
+      this.sanctumTransitionAlpha = 1.0;
+      this.ledger.reset(this.getChamberDuration(level));
+      this.abacus.loadChamberCipher(level);
+      this.updateHUD();
+      this.setState(GameState.PLAYING);
     }
 
     bindUIEvents() {
       document.getElementById('btn-start').addEventListener('click', () => {
+        if (window.JadeAudio) window.JadeAudio.playUiClick();
         this.resetSession();
-        this.setState(GameState.PLAYING);
+        this.enterLevel(1);
       });
 
       document.getElementById('btn-next-level').addEventListener('click', () => {
+        if (window.JadeAudio) window.JadeAudio.playUiClick();
         if (this.session.level < this.session.maxLevels) {
-          this.session.level += 1;
-          this.ledger.reset(this.getChamberDuration(this.session.level));
-          this.abacus.loadChamberCipher(this.session.level);
-          this.setState(GameState.PLAYING);
+          this.enterLevel(this.session.level + 1);
         } else {
           this.setState(GameState.VICTORY);
         }
       });
 
       document.getElementById('btn-retry').addEventListener('click', () => {
-        this.resetSession();
-        this.setState(GameState.PLAYING);
+        if (window.JadeAudio) window.JadeAudio.playUiClick();
+        this.instantRestart(this.session.level);
       });
 
       document.getElementById('btn-restart').addEventListener('click', () => {
+        if (window.JadeAudio) window.JadeAudio.playUiClick();
         this.resetSession();
-        this.setState(GameState.MENU);
+        this.enterLevel(1);
       });
     }
 
@@ -3848,99 +4178,174 @@
         !this.ledger.isSlamming &&
         this.abacus.isAllMatched()
       ) {
-        const bridgeBonus = this.abacus.bridges.length * 100;
+        if (window.JadeAudio) {
+          window.JadeAudio.playChamberSealed();
+        }
+
+        const completedLevel = this.session.level;
+        const elapsedSec = Math.max(0.1, this.ledger.maxDuration - this.ledger.remaining);
+        const bridgeCount = this.abacus.bridges.length;
+        const bridgeBonus = bridgeCount * 100;
         const timeBonus = Math.ceil(this.ledger.remaining) * 5;
-        this.session.score += 250 * this.session.level + bridgeBonus + timeBonus;
+
+        this.session.score += 250 * completedLevel + bridgeBonus + timeBonus;
         this.updateHUD();
-        this.setState(GameState.LEVEL_COMPLETE);
+
+        const formattedTime = `${elapsedSec.toFixed(1)}s`;
+        const formattedScore = String(this.session.score).padStart(4, '0');
+
+        if (completedLevel < this.session.maxLevels) {
+          if (this.ui.statLevelTime) this.ui.statLevelTime.textContent = formattedTime;
+          if (this.ui.statLevelBridges) this.ui.statLevelBridges.textContent = String(bridgeCount);
+          if (this.ui.statLevelScore) this.ui.statLevelScore.textContent = formattedScore;
+          if (this.ui.levelSummary) {
+            this.ui.levelSummary.textContent =
+              'OUTER TERRACE SEALED. DESCEND INTO STAGE II — THE INNER SANCTUM (4 NODES & FALLING COUNTERWEIGHTS).';
+          }
+          this.setState(GameState.LEVEL_COMPLETE);
+        } else {
+          if (this.ui.statVictoryTime) this.ui.statVictoryTime.textContent = formattedTime;
+          if (this.ui.statVictoryBridges) this.ui.statVictoryBridges.textContent = String(bridgeCount);
+          if (this.ui.statVictoryScore) this.ui.statVictoryScore.textContent = formattedScore;
+          this.setState(GameState.VICTORY);
+        }
+      }
+    }
+
+    onPointerDown(e) {
+      if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
+      const pt = this.screenToLogical(e.clientX, e.clientY);
+      const grabbed = this.abacus.handlePointerDown(pt.x, pt.y);
+      if (grabbed) {
+        this.canvas.setPointerCapture(e.pointerId);
+        this.canvas.style.cursor = 'grabbing';
+      }
+    }
+
+    onPointerMove(e) {
+      if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) {
+        this.canvas.style.cursor = 'default';
+        return;
+      }
+      const pt = this.screenToLogical(e.clientX, e.clientY);
+      const active = this.abacus.handlePointerMove(pt.x, pt.y);
+      if (this.abacus.dragState) {
+        this.canvas.style.cursor = 'grabbing';
+      } else {
+        this.canvas.style.cursor = active ? 'grab' : 'default';
+      }
+    }
+
+    onPointerUp(e) {
+      if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(e.pointerId)) {
+        this.canvas.releasePointerCapture(e.pointerId);
+      }
+      if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
+
+      const changed = this.abacus.handlePointerUp();
+      this.canvas.style.cursor = this.abacus.hoveredBead ? 'grab' : 'default';
+
+      if (changed) {
+        this.updateHUD();
+        this.checkChamberCompletion();
+      }
+    }
+
+    /**
+     * Full Keyboard-Only Support across Title, Gameplay, Win, Victory, and Lose states:
+     * - Enter / Space: Confirms active overlay button or slides selected bead
+     * - Arrows / WASD: Navigates columns and beads
+     * - R: Instant 1-frame restart
+     * - M: Mute / Unmute audio
+     */
+    onKeyDown(e) {
+      const key = e.key;
+
+      if (key === 'm' || key === 'M') {
+        e.preventDefault();
+        if (window.JadeAudio) window.JadeAudio.toggleMute();
+        return;
+      }
+
+      if ((key === 'r' || key === 'R') && this.currentState !== GameState.MENU) {
+        e.preventDefault();
+        if (window.JadeAudio) window.JadeAudio.playUiClick();
+        const targetStage = this.currentState === GameState.VICTORY ? 1 : this.session.level;
+        if (targetStage === 1) {
+          this.resetSession();
+          this.enterLevel(1);
+        } else {
+          this.instantRestart(targetStage);
+        }
+        return;
+      }
+
+      if (this.currentState !== GameState.PLAYING) {
+        if (key === 'Enter' || key === ' ') {
+          e.preventDefault();
+          if (window.JadeAudio) window.JadeAudio.playUiClick();
+          if (this.currentState === GameState.MENU) {
+            this.resetSession();
+            this.enterLevel(1);
+          } else if (this.currentState === GameState.LEVEL_COMPLETE) {
+            if (this.session.level < this.session.maxLevels) {
+              this.enterLevel(this.session.level + 1);
+            } else {
+              this.setState(GameState.VICTORY);
+            }
+          } else if (this.currentState === GameState.GAME_OVER) {
+            this.instantRestart(this.session.level);
+          } else if (this.currentState === GameState.VICTORY) {
+            this.resetSession();
+            this.enterLevel(1);
+          }
+        }
+        return;
+      }
+
+      if (this.ledger.isSlamming) return;
+
+      if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+        e.preventDefault();
+        this.abacus.moveSelectionColumn(-1);
+      } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+        e.preventDefault();
+        this.abacus.moveSelectionColumn(1);
+      } else if (key === 'ArrowUp' || key === 'w' || key === 'W') {
+        e.preventDefault();
+        this.abacus.moveSelectionBead(-1);
+      } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
+        e.preventDefault();
+        this.abacus.moveSelectionBead(1);
+      } else if (key === ' ' || key === 'Enter') {
+        e.preventDefault();
+        const changed = this.abacus.activateSelectedBead();
+        if (changed) {
+          this.updateHUD();
+          this.checkChamberCompletion();
+        }
       }
     }
 
     bindInputEvents() {
       this.canvas.style.touchAction = 'none';
-
-      this.canvas.addEventListener('pointerdown', (e) => {
-        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
-        const pt = this.screenToLogical(e.clientX, e.clientY);
-        const grabbed = this.abacus.handlePointerDown(pt.x, pt.y);
-        if (grabbed) {
-          this.canvas.setPointerCapture(e.pointerId);
-          this.canvas.style.cursor = 'grabbing';
-        }
-      });
-
-      this.canvas.addEventListener('pointermove', (e) => {
-        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) {
-          this.canvas.style.cursor = 'default';
-          return;
-        }
-        const pt = this.screenToLogical(e.clientX, e.clientY);
-        const active = this.abacus.handlePointerMove(pt.x, pt.y);
-        if (this.abacus.dragState) {
-          this.canvas.style.cursor = 'grabbing';
-        } else {
-          this.canvas.style.cursor = active ? 'grab' : 'default';
-        }
-      });
-
-      const endPointerDrag = (e) => {
-        if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(e.pointerId)) {
-          this.canvas.releasePointerCapture(e.pointerId);
-        }
-        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
-
-        const changed = this.abacus.handlePointerUp();
-        this.canvas.style.cursor = this.abacus.hoveredBead ? 'grab' : 'default';
-
-        if (changed) {
-          this.checkChamberCompletion();
-        }
-      };
-
-      this.canvas.addEventListener('pointerup', endPointerDrag);
-      this.canvas.addEventListener('pointercancel', endPointerDrag);
-
-      window.addEventListener('keydown', (e) => {
-        if (this.currentState !== GameState.PLAYING || this.ledger.isSlamming) return;
-
-        const key = e.key;
-        if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
-          e.preventDefault();
-          this.abacus.moveSelectionColumn(-1);
-        } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
-          e.preventDefault();
-          this.abacus.moveSelectionColumn(1);
-        } else if (key === 'ArrowUp' || key === 'w' || key === 'W') {
-          e.preventDefault();
-          this.abacus.moveSelectionBead(-1);
-        } else if (key === 'ArrowDown' || key === 's' || key === 'S') {
-          e.preventDefault();
-          this.abacus.moveSelectionBead(1);
-        } else if (key === ' ' || key === 'Enter') {
-          e.preventDefault();
-          const changed = this.abacus.activateSelectedBead();
-          if (changed) {
-            this.checkChamberCompletion();
-          }
-        } else if ((key === 'c' || key === 'C') && this.session.level > 1) {
-          e.preventDefault();
-          this.abacus.spawnCounterweight(this.abacus.selectedRodIndex);
-        } else if (key === '1') {
-          this.session.score += 250;
-          this.updateHUD();
-          this.setState(GameState.LEVEL_COMPLETE);
-        } else if (key === '2') {
-          this.ledger.remaining = 0;
-          this.ledger.beginStoneSlam();
-        }
-      });
+      window.addEventListener('resize', this.boundHandlers.resize);
+      window.addEventListener('keydown', this.boundHandlers.keyDown);
+      this.canvas.addEventListener('pointerdown', this.boundHandlers.pointerDown);
+      this.canvas.addEventListener('pointermove', this.boundHandlers.pointerMove);
+      this.canvas.addEventListener('pointerup', this.boundHandlers.pointerUp);
+      this.canvas.addEventListener('pointercancel', this.boundHandlers.pointerUp);
     }
 
     resetSession() {
       this.session.level = 1;
       this.session.score = 0;
       this.session.integrity = 100;
-      this.screenShake = 0;
+      this.session.failureReason =
+        'THE IMPERIAL SCROLL ROLLED SHUT BEFORE ALL NODES MATCHED THEIR TARGET SUMS.';
+      this.accumulator = 0;
+      this.cameraShake.reset();
+      this.sanctumTransitionAlpha = 0;
       this.ledger.reset(this.getChamberDuration(1));
       this.abacus.loadChamberCipher(1);
       this.updateHUD();
@@ -3954,6 +4359,10 @@
       this.previousState = this.currentState;
       this.currentState = newState;
 
+      if (this.currentState === GameState.GAME_OVER && this.ui.gameoverReason) {
+        this.ui.gameoverReason.textContent = this.session.failureReason;
+      }
+
       if (this.currentState === GameState.PLAYING) {
         this.ui.hud.classList.remove('hidden');
         this.updateHUD();
@@ -3965,6 +4374,8 @@
       Object.entries(this.ui.overlays).forEach(([stateKey, panel]) => {
         if (stateKey === this.currentState) {
           panel.classList.remove('hidden');
+          const primaryBtn = panel.querySelector('button');
+          if (primaryBtn) primaryBtn.focus({ preventScroll: true });
         } else {
           panel.classList.add('hidden');
         }
@@ -3972,9 +4383,47 @@
     }
 
     updateHUD() {
-      this.ui.hudLevel.textContent = String(this.session.level).padStart(2, '0');
+      const roman = ROMAN_STAGES[this.session.level - 1] || String(this.session.level);
+      this.ui.hudLevel.textContent = `STAGE ${roman}`;
       this.ui.hudScore.textContent = String(this.session.score).padStart(4, '0');
-      this.ui.hudIntegrity.textContent = `${Math.max(0, this.session.integrity)}%`;
+
+      const integrity = Math.max(0, this.session.integrity);
+      this.ui.hudIntegrity.textContent = `${integrity}%`;
+      if (integrity <= 35) {
+        this.ui.hudIntegrity.classList.add('low-integrity');
+      } else {
+        this.ui.hudIntegrity.classList.remove('low-integrity');
+      }
+
+      if (this.ui.hudBridges) {
+        const bridgeCount = this.abacus.bridges.length;
+        this.ui.hudBridges.textContent = `${bridgeCount} LOCKED`;
+        if (bridgeCount > 0) {
+          this.ui.hudBridges.classList.add('active-shield');
+        } else {
+          this.ui.hudBridges.classList.remove('active-shield');
+        }
+      }
+
+      this.syncLedgerHUD();
+    }
+
+    syncLedgerHUD() {
+      if (!this.ui.hudLedgerBox) return;
+
+      const pct = (this.ledger.ratio * 100).toFixed(2);
+      this.ui.hudLedgerTime.textContent = `${this.ledger.remaining.toFixed(1)}s`;
+      this.ui.hudLedgerFill.style.width = `${pct}%`;
+      this.ui.hudLedgerClasp.style.left = `${pct}%`;
+
+      if (this.ledger.horrorIntensity > 0) {
+        this.ui.hudLedgerBox.classList.add('urgent');
+        const scale = 1 + this.ledger.heartbeatPulse * 0.03;
+        this.ui.hudLedgerBox.style.transform = `scale(${scale.toFixed(4)})`;
+      } else {
+        this.ui.hudLedgerBox.classList.remove('urgent');
+        this.ui.hudLedgerBox.style.transform = 'scale(1)';
+      }
     }
 
     startLoop() {
@@ -4006,9 +4455,10 @@
 
     update(dt) {
       this.ambientPulse += dt * 2.2;
+      this.cameraShake.update(dt);
 
-      if (this.screenShake > 0) {
-        this.screenShake = Math.max(0, this.screenShake - dt * 2.8);
+      if (this.sanctumTransitionAlpha > 0) {
+        this.sanctumTransitionAlpha = Math.max(0, this.sanctumTransitionAlpha - dt * 1.4);
       }
 
       for (let i = 0; i < this.fogLayers.length; i++) {
@@ -4041,9 +4491,18 @@
         }
       }
 
-      if (this.currentState === GameState.PLAYING) {
+      const isPlaying = this.currentState === GameState.PLAYING;
+      if (window.JadeAudio) {
+        window.JadeAudio.updateDrone(
+          isPlaying && !this.ledger.isSlamming,
+          this.ledger.horrorIntensity
+        );
+      }
+
+      if (isPlaying) {
         this.ledger.update(dt);
         this.abacus.update(dt, this.ledger.isSlamming);
+        this.syncLedgerHUD();
       }
     }
 
@@ -4051,27 +4510,21 @@
       const ctx = this.ctx;
       ctx.save();
 
-      let shakeX = this.ledger.microShakeX;
-      let shakeY = this.ledger.microShakeY;
-      if (this.screenShake > 0) {
-        const mag = this.screenShake * 6;
-        shakeX += (Math.random() - 0.5) * mag * 2;
-        shakeY += (Math.random() - 0.5) * mag * 2;
-      }
-      if (shakeX !== 0 || shakeY !== 0) {
-        ctx.translate(shakeX, shakeY);
+      const totalShakeX = this.cameraShake.offsetX + this.ledger.microShakeX;
+      const totalShakeY = this.cameraShake.offsetY + this.ledger.microShakeY;
+      if (totalShakeX !== 0 || totalShakeY !== 0) {
+        ctx.translate(totalShakeX, totalShakeY);
       }
 
-      // 1. Pre-baked Imperial Terrace Gardens Backdrop
-      ctx.drawImage(this.offscreenBg, 0, 0);
+      const backdrop =
+        this.session.level === 1
+          ? this.offscreenOuterGarden
+          : this.offscreenInnerSanctum;
+      ctx.drawImage(backdrop, 0, 0);
 
-      // 2. Drifting Mist & Fog Layers
       this.renderFogLayers(ctx);
-
-      // 3. Stone Lantern Glows & Eerie Jade Luminescence
       this.renderAtmosphericLighting(ctx);
 
-      // 4. Active Gameplay Jade-Tablet Abacus & Ledger Lock Scroll Bar
       if (this.currentState === GameState.PLAYING) {
         this.abacus.render(
           ctx,
@@ -4081,14 +4534,17 @@
         this.ledger.renderScrollBar(ctx, this.abacus.y, this.session.level);
       }
 
-      // 5. Foreground Firefly & Ash Particles + Base Vignette
       this.renderParticles(ctx);
       this.renderVignette(ctx);
 
-      // 6. Psychological Horror Escalation & Stone-Slam Lockout Overlay
       if (this.currentState === GameState.PLAYING) {
         this.ledger.renderHorrorAtmosphere(ctx);
         this.ledger.renderStoneSlamOverlay(ctx);
+      }
+
+      if (this.sanctumTransitionAlpha > 0) {
+        ctx.fillStyle = `rgba(6, 12, 10, ${this.sanctumTransitionAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       }
 
       ctx.restore();
